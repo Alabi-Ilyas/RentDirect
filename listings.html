@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Find a House – Zero Agent Wahala</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="listings.css" />
+</head>
+<body>
+  <main class="page">
+
+    <div class="topbar">
+      <a href="index.html" class="brand">Zero Agent Wahala</a>
+      <a href="index.html" class="signout">Sign out</a>
+    </div>
+
+    <!-- Search -->
+    <div class="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="8" />
+        <line x1="21" y1="21" x2="16.65" y2="16.65" />
+      </svg>
+      <input type="search" id="searchInput" placeholder="Search neighborhood (e.g., Yaba, Surulere, Lekki)" aria-label="Search neighborhood" />
+    </div>
+
+    <!-- Budget slider -->
+    <div class="budget">
+      <div class="budget-top">
+        <span>Max Total Move-In Budget:</span>
+        <strong id="budgetValue">₦2,500,000</strong>
+      </div>
+      <input type="range" id="budgetRange" min="800000" max="3000000" step="50000" value="2500000" aria-label="Maximum total move-in budget" />
+      <div class="budget-bottom">
+        <span>₦800k</span>
+        <span>Includes Rent + Service + Caution + Legal</span>
+        <span>₦3.0M</span>
+      </div>
+    </div>
+
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab active" id="tabList" role="tab" aria-selected="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="8" y1="6" x2="21" y2="6" /><line x1="8" y1="12" x2="21" y2="12" /><line x1="8" y1="18" x2="21" y2="18" />
+            <circle cx="3.5" cy="6" r="0.6" /><circle cx="3.5" cy="12" r="0.6" /><circle cx="3.5" cy="18" r="0.6" />
+          </svg>
+          <span id="listLabel">List (3)</span>
+        </button>
+        <button type="button" class="tab" id="tabMap" role="tab" aria-selected="false">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
+            <line x1="9" y1="3" x2="9" y2="18" /><line x1="15" y1="6" x2="15" y2="21" />
+          </svg>
+          Map Pins
+        </button>
+      </div>
+
+      <button type="button" class="compare" id="compareBtn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="12" y1="3" x2="12" y2="21" /><line x1="6" y1="21" x2="18" y2="21" />
+          <path d="M3 8h18" />
+          <path d="M6 8 3 15a3 3 0 0 0 6 0L6 8z" />
+          <path d="M18 8l-3 7a3 3 0 0 0 6 0l-3-7z" />
+        </svg>
+        <span id="compareLabel">Compare (0)</span>
+      </button>
+    </div>
+
+    <!-- List view -->
+    <section id="listView" class="cards" aria-live="polite"></section>
+
+    <!-- Map view -->
+    <section id="mapView" class="map" hidden>
+      <div class="map-canvas" id="mapCanvas">
+        <svg class="map-bg" viewBox="0 0 630 210" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+          <rect width="630" height="210" fill="#eeeef4" />
+
+          <!-- parks -->
+          <path d="M0 0H70L58 40H0Z" fill="#b6d98b" />
+          <path d="M78 0H116V34H84Z" fill="#b6d98b" />
+          <path d="M156 32 190 28 196 52 164 56Z" fill="#b6d98b" />
+          <path d="M0 160 36 150 66 168 52 210H0Z" fill="#b6d98b" />
+          <path d="M310 92 342 98 336 134 304 126Z" fill="#b6d98b" />
+          <path d="M360 38 380 40 376 66 356 60Z" fill="#b6d98b" />
+          <path d="M432 0 470 0 462 30 428 26Z" fill="#b6d98b" />
+          <path d="M520 196 590 190 630 200V210H520Z" fill="#b6d98b" />
+
+          <!-- roads -->
+          <g stroke="#fff" fill="none" stroke-linecap="round">
+            <g stroke-width="6">
+              <path d="M0 60C80 50 140 70 230 62" />
+              <path d="M0 118C70 110 150 126 235 120" />
+              <path d="M340 70C420 78 520 60 630 74" />
+              <path d="M340 140C430 132 520 150 630 138" />
+              <path d="M48 0 62 210" />
+              <path d="M150 0 142 210" />
+              <path d="M392 0 400 210" />
+              <path d="M488 0 500 210" />
+              <path d="M570 0 560 210" />
+            </g>
+            <g stroke-width="3.5">
+              <path d="M0 30C60 24 130 34 230 28" />
+              <path d="M0 90C80 84 150 96 240 90" />
+              <path d="M0 150C80 146 160 160 238 150" />
+              <path d="M0 184C90 176 170 190 236 182" />
+              <path d="M340 20C440 28 540 12 630 22" />
+              <path d="M340 104C440 112 540 96 630 106" />
+              <path d="M340 176C440 168 540 186 630 174" />
+              <path d="M100 0 108 210" />
+              <path d="M196 0 190 210" />
+              <path d="M436 0 446 210" />
+              <path d="M530 0 540 210" />
+              <path d="M600 0 608 210" />
+              <path d="M0 8 70 70 150 130 238 210" />
+              <path d="M340 210 440 140 540 80 630 40" />
+            </g>
+          </g>
+          <circle cx="122" cy="98" r="9" fill="#fff" />
+
+          <!-- river -->
+          <path d="M262 -10C250 40 300 70 322 100C346 134 300 170 262 220" fill="none" stroke="#8fd3d8" stroke-width="46" stroke-linecap="round" />
+        </svg>
+      </div>
+
+      <div class="selected-pin" id="selectedPin" hidden>
+        <div>
+          <p class="selected-label" id="selectedLabel"></p>
+          <h3 id="selectedTitle"></h3>
+          <p class="selected-total" id="selectedTotal"></p>
+        </div>
+        <button type="button" class="open-btn" id="openBtn">Open</button>
+      </div>
+    </section>
+
+    <p class="empty" id="emptyState" hidden>No houses match your search and budget.</p>
+  </main>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="listings.js"></script>
+</body>
+</html>

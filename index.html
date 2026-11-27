@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Zero Agent Wahala – Sign in</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main class="screen">
+    <header class="hero">
+      <span class="badge">ZERO AGENT WAHALA</span>
+      <h1>Rent Directly from Verified Landlords</h1>
+      <p>See full move-in costs upfront, watch real walkthrough videos, and read honest flood, power &amp; water reviews.</p>
+    </header>
+
+    <form id="loginForm" novalidate>
+      <h2 class="label" id="roleLabel">Select Your Role</h2>
+
+      <div class="roles" role="radiogroup" aria-labelledby="roleLabel">
+        <button type="button" class="role-card active" data-role="tenant" role="radio" aria-checked="true">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="11" cy="11" r="8" />
+            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+          </svg>
+          <span class="role-text">
+            <strong>I'm Looking for a House</strong>
+            <small>Tenant / House Hunter</small>
+          </span>
+        </button>
+
+        <button type="button" class="role-card" data-role="landlord" role="radio" aria-checked="false">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5" />
+            <path d="M5 9.5V21h14V9.5" />
+            <rect x="9.5" y="12" width="5" height="5" rx="0.5" />
+          </svg>
+          <span class="role-text">
+            <strong>I'm a Landlord / Caretaker</strong>
+            <small>List Verified Property</small>
+          </span>
+        </button>
+      </div>
+
+      <label class="label" for="contact">Phone Number or Email</label>
+      <input type="text" id="contact" name="contact" placeholder="+234 803 456 7890" autocomplete="username" />
+      <p class="error" id="error" role="alert" hidden></p>
+
+      <button type="submit" class="cta" id="otpBtn">
+        <span id="otpText">Send 6-Digit OTP</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="5" y1="12" x2="19" y2="12" />
+          <polyline points="12 5 19 12 12 19" />
+        </svg>
+      </button>
+
+      <p class="footer-note">
+        Past tenant wanting to leave a review?
+        <a href="#" id="verifyLink">Verify Past Tenancy</a>
+      </p>
+    </form>
+  </main>
+
+  <!-- OTP modal -->
+  <div class="modal-overlay" id="otpModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="otpTitle">
+      <button type="button" class="modal-close" id="closeModal" aria-label="Close">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+          <line x1="6" y1="6" x2="18" y2="18" />
+          <line x1="18" y1="6" x2="6" y2="18" />
+        </svg>
+      </button>
+
+      <h3 id="otpTitle">Enter your 6-digit OTP</h3>
+      <p class="modal-sub">Enter the 6-digit code sent to <span id="sentTo">+234 803 456 7890</span></p>
+
+      <form id="otpForm" novalidate>
+        <input type="text" id="otpInput" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Enter 6-digit OTP" />
+        <div class="otp-meta">
+          <span id="otpError" class="otp-error" role="alert">Code expires in 10 minutes</span>
+          <button type="button" id="resendBtn" class="resend" disabled>Resend in 30s</button>
+        </div>
+        <button type="submit" class="cta modal-cta" id="verifyBtn">Verify &amp; Continue</button>
+      </form>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
