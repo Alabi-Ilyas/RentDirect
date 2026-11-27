@@ -1,0 +1,207 @@
+:root {
+  --green-900: #0b4a39;
+  --green-700: #115740;
+  --green-600: #1b7a5a;
+  --mint-50: #e9fbf2;
+  --mint-100: #d4f7e5;
+  --mint-300: #9ee3c1;
+  --text: #0f1a14;
+  --muted: #9ca3af;
+  --border: #e5e7eb;
+  --amber: #8a4b12;
+  --amber-bg: #fdf3dc;
+  --error: #b42318;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  background: #fff;
+  color: var(--text);
+  -webkit-font-smoothing: antialiased;
+  display: flex;
+  justify-content: center;
+}
+
+.page {
+  width: 100%;
+  max-width: 720px;
+  padding: 24px 16px 40px;
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: #6b7280;
+  text-decoration: none;
+  margin-bottom: 20px;
+}
+
+.back svg {
+  width: 14px;
+  height: 14px;
+}
+
+.back:hover {
+  color: var(--green-700);
+}
+
+.back:focus-visible,
+.checkin:focus-visible {
+  outline: 3px solid var(--mint-300);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+.card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+/* ---------- Details ---------- */
+.details {
+  padding: 4px 18px 14px;
+  margin-bottom: 34px;
+}
+
+.chip {
+  display: inline-block;
+  margin-top: 6px;
+  background: var(--mint-50);
+  color: var(--green-700);
+  border: 1px solid var(--mint-300);
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 6px 12px;
+}
+
+.details h1 {
+  font-size: 16px;
+  font-weight: 800;
+  margin: 12px 0 8px;
+}
+
+.meta {
+  font-size: 9.5px;
+  color: var(--muted);
+}
+
+/* ---------- GPS ---------- */
+.gps {
+  text-align: center;
+  padding: 40px 22px 22px;
+}
+
+.gps-icon {
+  width: 50px;
+  height: 50px;
+  margin: 0 auto 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--mint-100);
+  color: var(--green-700);
+}
+
+.gps-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.gps-icon.searching svg {
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.gps-icon.warn {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.9); }
+}
+
+.gps-status {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--green-700);
+}
+
+.gps-status.warn {
+  color: var(--amber);
+}
+
+.gps-sub {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+.checkin {
+  display: block;
+  width: 100%;
+  margin-top: 22px;
+  background: var(--green-700);
+  color: #fff;
+  border: 0;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 15px 16px;
+  cursor: pointer;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+
+.checkin:hover:not(:disabled) {
+  background: var(--green-600);
+}
+
+.checkin:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.checkin.done {
+  opacity: 1;
+  background: var(--green-900);
+  cursor: default;
+}
+
+/* ---------- Toast ---------- */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  background: #111827;
+  color: #fff;
+  font-size: 13px;
+  padding: 11px 18px;
+  border-radius: 8px;
+  max-width: calc(100% - 32px);
+  text-align: center;
+  z-index: 50;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 520px) {
+  .gps {
+    padding: 32px 16px 18px;
+  }
+}

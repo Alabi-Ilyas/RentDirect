@@ -1,47 +1,3 @@
-/* ---------- Data (replace with your API / database) ---------- */
-// Add an `image` URL to any listing to show a photo in the card header.
-const listings = [
-  {
-    id: 1,
-    title: "Newly Renovated 2-Bedroom Flat",
-    area: "Yaba (Sabo)",
-    totalMoveIn: 1800000,
-    baseRent: 1500000,
-    flood: 4.8,
-    power: 4.2,
-    legalFee: 0,
-    liked: true,
-    pin: { x: 19, y: 58 },
-    image: ""
-  },
-  {
-    id: 2,
-    title: "Executive Mini-Flat (1-Bedroom)",
-    area: "Surulere (Aguda)",
-    totalMoveIn: 1125000,
-    baseRent: 900000,
-    flood: 3.8,
-    power: 3.9,
-    legalFee: 0,
-    liked: false,
-    pin: { x: 66, y: 62 },
-    image: ""
-  },
-  {
-    id: 3,
-    title: "Modern Self-Contain Studio",
-    area: "Lekki Phase 1 (Admiralty)",
-    totalMoveIn: 1500000,
-    baseRent: 1200000,
-    flood: 4.1,
-    power: 4.5,
-    legalFee: 0,
-    liked: true,
-    pin: { x: 31, y: 92 },
-    image: ""
-  }
-];
-
 /* ---------- Elements ---------- */
 const searchInput = document.getElementById("searchInput");
 const budgetRange = document.getElementById("budgetRange");
@@ -68,7 +24,6 @@ let selectedId = null;
 let toastTimer = null;
 
 /* ---------- Helpers ---------- */
-const naira = (n) => "₦" + Number(n).toLocaleString("en-NG");
 
 function showToast(message) {
   toast.textContent = message;
@@ -214,13 +169,12 @@ listView.addEventListener("click", (event) => {
     listing.liked = !listing.liked;
     btn.classList.toggle("liked", listing.liked);
     btn.setAttribute("aria-pressed", listing.liked);
+    saveLikedIds(listings.filter((l) => l.liked).map((l) => l.id));
     updateCompare();
   }
 
   if (btn.dataset.action === "inspect") {
-    // Replace with navigation to your listing / booking page, e.g.
-    // window.location.href = `listing.html?id=${id}`;
-    showToast(`Opening full cost breakdown for "${listing.title}"`);
+    window.location.href = `slots.html?id=${id}`;
   }
 });
 
@@ -234,9 +188,7 @@ mapCanvas.addEventListener("click", (event) => {
 openBtn.addEventListener("click", () => {
   const listing = listings.find((l) => l.id === selectedId);
   if (!listing) return;
-  // Replace with navigation to your listing / booking page, e.g.
-  // window.location.href = `listing.html?id=${listing.id}`;
-  showToast(`Opening full cost breakdown for "${listing.title}"`);
+  window.location.href = `slots.html?id=${listing.id}`;
 });
 
 compareBtn.addEventListener("click", () => {
@@ -245,10 +197,15 @@ compareBtn.addEventListener("click", () => {
     showToast("Save at least 2 houses (tap the heart) to compare.");
     return;
   }
-  // Replace with a real compare page / modal.
-  showToast("Comparing: " + picked.map((l) => l.title).join(" vs "));
+  saveLikedIds(picked.map((l) => l.id));
+  window.location.href = `compare.html?ids=${picked.map((l) => l.id).join(",")}`;
 });
 
 /* ---------- Init ---------- */
+const savedLikes = loadLikedIds();
+if (savedLikes) {
+  listings.forEach((l) => (l.liked = savedLikes.includes(l.id)));
+}
+
 updateSliderFill();
 render();

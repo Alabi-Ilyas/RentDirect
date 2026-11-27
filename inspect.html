@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Inspection Check-In – Zero Agent Wahala</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="inspect.css" />
+</head>
+<body>
+  <main class="page">
+    <a href="listings.html" class="back">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="19" y1="12" x2="5" y2="12" />
+        <polyline points="12 19 5 12 12 5" />
+      </svg>
+      Back to Search
+    </a>
+
+    <!-- Inspection details -->
+    <section class="card details">
+      <span class="chip">TODAY'S SCHEDULED INSPECTION</span>
+      <h1 id="propTitle">Newly Renovated 2-Bedroom Flat</h1>
+      <p class="meta" id="propMeta"></p>
+    </section>
+
+    <!-- GPS check-in -->
+    <section class="card gps" aria-live="polite">
+      <div class="gps-icon" id="gpsIcon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="3 11 22 2 13 21 11 13 3 11" />
+        </svg>
+      </div>
+
+      <p class="gps-status" id="gpsStatus">Locating you…</p>
+      <p class="gps-sub" id="gpsSub">Confirming arrival unlocks post-viewing accuracy feedback.</p>
+
+      <button type="button" class="checkin" id="checkinBtn" disabled>I'm at the Property (GPS Check-In)</button>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="data.js"></script>
+  <script src="inspect.js"></script>
+</body>
+</html>

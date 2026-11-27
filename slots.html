@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Select Viewing Slot – Zero Agent Wahala</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="slots.css" />
+</head>
+<body>
+  <main class="page">
+    <a href="listings.html" class="back">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="19" y1="12" x2="5" y2="12" />
+        <polyline points="12 19 5 12 12 5" />
+      </svg>
+      Back to Property
+    </a>
+
+    <h1>Select Physical Viewing Slot</h1>
+    <p class="intro">
+      Meet <strong id="landlordName">the landlord</strong> directly at the property.<br />
+      Zero inspection fee.
+    </p>
+
+    <h2 class="section-label" id="slotsLabel">LANDLORD'S OPEN SLOTS</h2>
+    <div class="slots" id="slotList" role="radiogroup" aria-labelledby="slotsLabel"></div>
+
+    <button type="button" class="confirm" id="confirmBtn">Confirm Viewing Request</button>
+  </main>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="data.js"></script>
+  <script src="slots.js"></script>
+</body>
+</html>
