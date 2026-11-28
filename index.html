@@ -45,7 +45,7 @@
         </button>
       </div>
 
-      <label class="label" for="contact">Phone Number or Email</label>
+      <label class="label" for="contact" id="contactLabel">Phone Number or Email</label>
       <input type="text" id="contact" name="contact" placeholder="+234 803 456 7890" autocomplete="username" />
       <p class="error" id="error" role="alert" hidden></p>
 
@@ -59,7 +59,7 @@
 
       <p class="footer-note">
         Past tenant wanting to leave a review?
-        <a href="#" id="verifyLink">Verify Past Tenancy</a>
+        <a href="verify.html" id="verifyLink">Verify Past Tenancy</a>
       </p>
     </form>
   </main>
@@ -75,13 +75,14 @@
       </button>
 
       <h3 id="otpTitle">Enter your 6-digit OTP</h3>
-      <p class="modal-sub">Enter the 6-digit code sent to <span id="sentTo">+234 803 456 7890</span></p>
+      <p class="modal-sub"><span id="subText">Enter the 6-digit SMS code sent to</span><br /><span id="sentTo">+234 803 456 7890</span></p>
 
       <form id="otpForm" novalidate>
         <input type="text" id="otpInput" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Enter 6-digit OTP" />
+        <p class="otp-msg" id="otpMsg" role="alert" hidden></p>
         <div class="otp-meta">
-          <span id="otpError" class="otp-error" role="alert">Code expires in 10 minutes</span>
-          <button type="button" id="resendBtn" class="resend" disabled>Resend in 30s</button>
+          <span class="countdown" id="countdown">Resend code in 00:30</span>
+          <button type="button" id="resendBtn" class="resend" disabled>Resend SMS</button>
         </div>
         <button type="submit" class="cta modal-cta" id="verifyBtn">Verify &amp; Continue</button>
       </form>

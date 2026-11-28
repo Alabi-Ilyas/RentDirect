@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Rate Your Tenancy – Zero Agent Wahala</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="forms.css" />
+</head>
+<body>
+  <main class="page">
+    <a href="verify.html" class="back" id="backLink">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
+      Back
+    </a>
+
+    <div class="rate-head">
+      <h1>Rate: House, Landlord &amp; Area</h1>
+      <span class="queue-badge">Proof: In Admin Queue</span>
+    </div>
+
+    <form id="rateForm">
+      <div class="sliders" id="sliders"></div>
+
+      <label class="sr-only" for="comment">Your review</label>
+      <textarea id="comment" rows="3" placeholder="Lived here for 2 years. Zero flood issues during rainy season, prepaid meter works cleanly, and landlord never increased rent arbitrarily."></textarea>
+
+      <button type="submit" class="primary big" id="submitBtn">Submit Verified Review</button>
+    </form>
+  </main>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="data.js"></script>
+  <script src="rate.js"></script>
+</body>
+</html>

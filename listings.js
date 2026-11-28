@@ -174,7 +174,7 @@ listView.addEventListener("click", (event) => {
   }
 
   if (btn.dataset.action === "inspect") {
-    window.location.href = `slots.html?id=${id}`;
+    window.location.href = `property.html?id=${id}`;
   }
 });
 
@@ -188,7 +188,7 @@ mapCanvas.addEventListener("click", (event) => {
 openBtn.addEventListener("click", () => {
   const listing = listings.find((l) => l.id === selectedId);
   if (!listing) return;
-  window.location.href = `slots.html?id=${listing.id}`;
+  window.location.href = `property.html?id=${listing.id}`;
 });
 
 compareBtn.addEventListener("click", () => {

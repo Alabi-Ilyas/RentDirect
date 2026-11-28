@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Property Details – Zero Agent Wahala</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="property.css" />
+</head>
+<body>
+  <main class="page">
+
+    <div class="topbar">
+      <a href="listings.html" class="back">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
+        Back to Listings
+      </a>
+      <button type="button" class="report-link" id="reportOpen">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22V4" /><path d="M4 4h13l-2 4 2 4H4" /></svg>
+        Report Fake Listing
+      </button>
+    </div>
+
+    <!-- Walkthrough video -->
+    <button type="button" class="video" id="videoCard">
+      <span class="video-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="14" height="12" rx="2" /><path d="m16 10 6-3v10l-6-3z" /></svg>
+      </span>
+      <strong id="videoTitle">Unedited Walkthrough Video (01:24)</strong>
+      <span>Recorded &amp; verified against property address</span>
+    </button>
+
+    <div class="grid">
+      <!-- Left: owner + cost -->
+      <section>
+        <p class="owner">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 6v6c0 5 3.4 8 8 9 4.6-1 8-4 8-9V6l-8-3z" /><polyline points="9 12 11 14 15 10" /></svg>
+          <span>Verified Owner: <span id="ownerName"></span></span>
+        </p>
+        <h1 id="propTitle"></h1>
+        <p class="address" id="propAddress"></p>
+
+        <div class="cost">
+          <p class="cost-head">ITEMIZED TOTAL MOVE-IN COST</p>
+          <dl id="costList"></dl>
+          <div class="cost-total">
+            <span>Exact Total Move-In</span>
+            <strong id="costTotal"></strong>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: past tenant scores -->
+      <section class="scores">
+        <div class="scores-head">
+          <h2 id="scoresTitle">Verified past tenant scores</h2>
+          <span class="verified-badge">Receipt Verified</span>
+        </div>
+        <div class="tiles" id="tiles"></div>
+
+        <div class="review">
+          <p class="review-name" id="reviewName"></p>
+          <p class="review-text" id="reviewText"></p>
+          <p class="reply"><strong>Landlord Reply:</strong> <span id="reviewReply"></span></p>
+        </div>
+      </section>
+    </div>
+
+    <button type="button" class="book" id="bookBtn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>
+      Book Free Direct Viewing
+    </button>
+
+    <!-- Report panel -->
+    <section class="report" id="reportPanel" hidden>
+      <div class="report-top">
+        <h2>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><line x1="12" y1="9" x2="12" y2="13" /><line x1="12" y1="17" x2="12.01" y2="17" /></svg>
+          Report Fake / Misleading Listing
+        </h2>
+        <button type="button" class="report-close" id="reportClose" aria-label="Close report">✕</button>
+      </div>
+
+      <form id="reportForm">
+        <label class="reason"><input type="radio" name="reason" value="agent" checked /> Agent pretending to be landlord</label>
+        <label class="reason"><input type="radio" name="reason" value="media" /> Photos/video do not match actual house</label>
+        <label class="reason"><input type="radio" name="reason" value="fees" /> Demanding extra unadvertised agency/inspection fees</label>
+        <label class="reason"><input type="radio" name="reason" value="rented" /> Property already rented out</label>
+        <button type="submit" class="submit-report">Submit Fraud Report</button>
+      </form>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="data.js"></script>
+  <script src="property.js"></script>
+</body>
+</html>

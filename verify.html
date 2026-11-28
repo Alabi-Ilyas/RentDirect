@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Verify Past Tenancy – Zero Agent Wahala</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="forms.css" />
+</head>
+<body>
+  <main class="page">
+    <a href="index.html" class="back">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
+      Back to Sign In
+    </a>
+
+    <span class="gate-badge">VERIFIED REVIEW GATE</span>
+    <h1>Prove You Lived in This Property</h1>
+    <p class="intro">To prevent fake smears or paid hype, every reviewer must verify past tenancy before ratings go public.</p>
+
+    <form id="verifyForm" novalidate>
+      <label class="field-label" for="building">Select Building</label>
+      <select id="building" class="field"></select>
+
+      <p class="field-label spaced" id="methodLabel">Verification Method</p>
+      <div class="methods" id="methods" role="radiogroup" aria-labelledby="methodLabel"></div>
+
+      <input type="file" id="fileInput" accept="image/*,.pdf" hidden />
+      <button type="button" class="upload" id="uploadBtn">+ Upload Proof Document</button>
+      <p class="file-name" id="fileName" hidden></p>
+
+      <p class="form-error" id="formError" role="alert" hidden></p>
+
+      <button type="submit" class="primary">Continue to 6-Criteria Rating Form →</button>
+    </form>
+  </main>
+
+  <script src="data.js"></script>
+  <script src="verify.js"></script>
+</body>
+</html>

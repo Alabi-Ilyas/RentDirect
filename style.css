@@ -376,3 +376,35 @@ form {
   margin: 0;
   padding: 14px 20px;
 }
+
+/* ---------- OTP modal: SMS version ---------- */
+.countdown {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.resend {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--green-700);
+  text-decoration: none;
+}
+
+.resend:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.otp-msg {
+  font-size: 12px;
+  color: var(--error);
+  margin-top: 8px;
+}
+
+.otp-msg.ok {
+  color: var(--green-700);
+}
+
+.otp-msg[hidden] {
+  display: none;
+}

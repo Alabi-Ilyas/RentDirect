@@ -29,7 +29,7 @@ const dropIcon =
 const rows = [
   { label: "Total Move-In", cell: (l) => naira(l.totalMoveIn), className: "best" },
   { label: "Base Rent/yr", cell: (l) => naira(l.baseRent) },
-  { label: "Legal / Agency", cell: (l) => naira(l.legalFee) },
+  { label: "Legal / Agency", cell: (l) => naira(l.agencyFee) },
   { label: "Dry / No Flood", cell: (l) => `${l.flood.toFixed(1)} / 5.0` },
   {
     label: "Power & Water",

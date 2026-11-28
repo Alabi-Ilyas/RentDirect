@@ -39,6 +39,15 @@
 
       <button type="button" class="checkin" id="checkinBtn" disabled>I'm at the Property (GPS Check-In)</button>
     </section>
+
+    <!-- Post-viewing accuracy feedback (unlocked after check-in) -->
+    <section class="card trust" id="trustCard" hidden>
+      <h2>Quick Trust Check: Did the house match the online photos &amp; video?</h2>
+      <div class="trust-actions" role="group" aria-label="Did the house match the online photos and video?">
+        <button type="button" class="trust-btn" data-answer="yes">👍 Yes, Exact Match</button>
+        <button type="button" class="trust-btn" data-answer="no">👎 No, Misleading</button>
+      </div>
+    </section>
   </main>
 
   <div class="toast" id="toast" role="status" hidden></div>

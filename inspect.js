@@ -12,14 +12,16 @@ const gpsIcon = document.getElementById("gpsIcon");
 const gpsStatus = document.getElementById("gpsStatus");
 const gpsSub = document.getElementById("gpsSub");
 const checkinBtn = document.getElementById("checkinBtn");
+const trustCard = document.getElementById("trustCard");
+const trustButtons = document.querySelectorAll(".trust-btn");
 const toast = document.getElementById("toast");
 
 /* ---------- Which property ---------- */
 const idParam = Number(new URLSearchParams(window.location.search).get("id"));
 const property = listings.find((l) => l.id === idParam) || listings[0];
 
-propTitle.textContent = property.title;
 const slot = loadSlot(property.id) || property.inspection;
+propTitle.textContent = property.title;
 propMeta.textContent = `${slot} • Landlord: ${property.landlord}`;
 document.title = `Check-In – ${property.title}`;
 
@@ -48,36 +50,27 @@ function formatDistance(m) {
   return m >= 1000 ? `${(m / 1000).toFixed(1)}km` : `${m}m`;
 }
 
-/* ---------- Check-in state ---------- */
+/* ---------- Saved state (kept for this browser tab) ---------- */
 const CHECKIN_KEY = `zaw-checkin-${property.id}`;
+const TRUST_KEY = `zaw-trust-${property.id}`;
 
-function wasCheckedIn() {
+function readStore(key) {
   try {
-    return sessionStorage.getItem(CHECKIN_KEY) === "1";
+    return sessionStorage.getItem(key);
   } catch (e) {
-    return false;
+    return null;
   }
 }
 
-function markCheckedIn() {
+function writeStore(key, value) {
   try {
-    sessionStorage.setItem(CHECKIN_KEY, "1");
+    sessionStorage.setItem(key, value);
   } catch (e) {
     /* storage unavailable: ignore */
   }
 }
 
-function showCheckedIn() {
-  gpsIcon.classList.remove("searching", "warn");
-  gpsStatus.classList.remove("warn");
-  gpsStatus.textContent = "Check-in confirmed";
-  gpsSub.textContent = "Post-viewing accuracy feedback is now unlocked.";
-  checkinBtn.textContent = "Checked In ✓";
-  checkinBtn.classList.add("done");
-  checkinBtn.disabled = true;
-}
-
-/* ---------- GPS ---------- */
+/* ---------- GPS states ---------- */
 function showLocked(meters) {
   gpsIcon.classList.remove("searching", "warn");
   gpsStatus.classList.remove("warn");
@@ -104,6 +97,14 @@ function showGpsProblem(message) {
   checkinBtn.disabled = true;
 }
 
+function showCheckedIn() {
+  checkinBtn.textContent = "✓ Checked In at Property";
+  checkinBtn.classList.add("done");
+  checkinBtn.disabled = true;
+  trustCard.hidden = false;
+  paintTrust(readStore(TRUST_KEY));
+}
+
 function locate() {
   gpsIcon.classList.add("searching");
 
@@ -126,6 +127,7 @@ function locate() {
         property.lng
       );
       if (meters <= CHECK_IN_RADIUS_M) {
+        lastMeters = meters;
         showLocked(meters);
       } else {
         showTooFar(meters);
@@ -136,17 +138,41 @@ function locate() {
   );
 }
 
-/* ---------- Events ---------- */
+/* ---------- Trust check ---------- */
+function paintTrust(answer) {
+  trustButtons.forEach((btn) => {
+    const picked = btn.dataset.answer === answer;
+    btn.classList.toggle("picked", picked);
+    btn.setAttribute("aria-pressed", picked);
+  });
+}
+
+trustButtons.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const answer = btn.dataset.answer;
+    writeStore(TRUST_KEY, answer);
+    paintTrust(answer);
+    // Replace with a real API call that records the accuracy feedback.
+    console.log("Trust check", { propertyId: property.id, answer });
+    showToast("Thanks. Your feedback keeps listings honest.");
+  });
+});
+
+/* ---------- Check-in ---------- */
+let lastMeters = DEMO_DISTANCE_M;
+
 checkinBtn.addEventListener("click", () => {
   // Replace with a real API call that records the check-in.
   console.log("GPS check-in", { propertyId: property.id, at: new Date().toISOString() });
-  markCheckedIn();
+  writeStore(CHECKIN_KEY, String(lastMeters));
   showCheckedIn();
-  showToast("Checked in. Accuracy feedback is unlocked.");
 });
 
 /* ---------- Init ---------- */
-if (wasCheckedIn()) {
+const savedMeters = readStore(CHECKIN_KEY);
+if (savedMeters !== null) {
+  lastMeters = Number(savedMeters);
+  showLocked(lastMeters);
   showCheckedIn();
 } else {
   locate();

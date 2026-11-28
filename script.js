@@ -1,14 +1,23 @@
+/* ---------- Elements ---------- */
 const roleCards = document.querySelectorAll(".role-card");
 const form = document.getElementById("loginForm");
 const contactInput = document.getElementById("contact");
+const contactLabel = document.getElementById("contactLabel");
 const errorEl = document.getElementById("error");
 const otpBtn = document.getElementById("otpBtn");
 const otpText = document.getElementById("otpText");
-const verifyLink = document.getElementById("verifyLink");
 
 let selectedRole = document.querySelector(".role-card.active").dataset.role;
 
 /* ---------- Role selection ---------- */
+// Tenants can use a phone number or email. Landlords use a phone number only.
+function applyRole() {
+  const landlord = selectedRole === "landlord";
+  contactLabel.textContent = landlord ? "Phone Number" : "Phone Number or Email";
+  contactInput.setAttribute("inputmode", landlord ? "tel" : "text");
+  clearError();
+}
+
 roleCards.forEach((card) => {
   card.addEventListener("click", () => {
     roleCards.forEach((c) => {
@@ -18,6 +27,7 @@ roleCards.forEach((card) => {
     card.classList.add("active");
     card.setAttribute("aria-checked", "true");
     selectedRole = card.dataset.role;
+    applyRole();
   });
 });
 
@@ -49,13 +59,19 @@ contactInput.addEventListener("input", clearError);
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   const value = contactInput.value.trim();
+  const landlord = selectedRole === "landlord";
 
   if (!value) {
-    showError("Enter your phone number or email.");
+    showError(landlord ? "Enter your phone number." : "Enter your phone number or email.");
     return;
   }
 
-  if (!isValidEmail(value) && !isValidPhone(value)) {
+  if (landlord && !isValidPhone(value)) {
+    showError("Landlords sign in with a phone number (e.g. +234 803 456 7890).");
+    return;
+  }
+
+  if (!landlord && !isValidEmail(value) && !isValidPhone(value)) {
     showError("Enter a valid phone number (e.g. +234 803 456 7890) or email.");
     return;
   }
@@ -76,43 +92,61 @@ form.addEventListener("submit", (event) => {
 const otpModal = document.getElementById("otpModal");
 const otpForm = document.getElementById("otpForm");
 const otpInput = document.getElementById("otpInput");
-const otpError = document.getElementById("otpError");
+const otpMsg = document.getElementById("otpMsg");
+const subText = document.getElementById("subText");
 const sentTo = document.getElementById("sentTo");
+const countdown = document.getElementById("countdown");
 const resendBtn = document.getElementById("resendBtn");
 const verifyBtn = document.getElementById("verifyBtn");
 const closeModalBtn = document.getElementById("closeModal");
 
 const RESEND_SECONDS = 30;
-const HINT_TEXT = "Code expires in 10 minutes";
 let resendTimer = null;
+
+function formatTime(total) {
+  const m = String(Math.floor(total / 60)).padStart(2, "0");
+  const s = String(total % 60).padStart(2, "0");
+  return `${m}:${s}`;
+}
 
 function startResendCountdown() {
   let left = RESEND_SECONDS;
   resendBtn.disabled = true;
-  resendBtn.textContent = `Resend in ${left}s`;
+  countdown.textContent = `Resend code in ${formatTime(left)}`;
   clearInterval(resendTimer);
   resendTimer = setInterval(() => {
     left -= 1;
     if (left <= 0) {
       clearInterval(resendTimer);
       resendBtn.disabled = false;
-      resendBtn.textContent = "Resend code";
+      countdown.textContent = "Didn't get the code?";
     } else {
-      resendBtn.textContent = `Resend in ${left}s`;
+      countdown.textContent = `Resend code in ${formatTime(left)}`;
     }
   }, 1000);
 }
 
-function setOtpMessage(message, isError) {
-  otpError.textContent = message;
-  otpError.classList.toggle("is-error", isError);
-  otpInput.classList.toggle("invalid", isError);
+function setOtpMessage(message, type) {
+  if (!message) {
+    otpMsg.hidden = true;
+    otpInput.classList.remove("invalid");
+    return;
+  }
+  otpMsg.textContent = message;
+  otpMsg.classList.toggle("ok", type === "ok");
+  otpMsg.hidden = false;
+  otpInput.classList.toggle("invalid", type === "error");
 }
 
 function openOtpModal(contact) {
+  const isPhone = isValidPhone(contact);
+  subText.textContent = isPhone
+    ? "Enter the 6-digit SMS code sent to"
+    : "Enter the 6-digit code sent to";
   sentTo.textContent = contact;
+  resendBtn.textContent = isPhone ? "Resend SMS" : "Resend code";
   otpInput.value = "";
-  setOtpMessage(HINT_TEXT, false);
+  setOtpMessage("");
   otpModal.hidden = false;
   otpInput.focus();
   startResendCountdown();
@@ -136,13 +170,13 @@ document.addEventListener("keydown", (event) => {
 // Digits only
 otpInput.addEventListener("input", () => {
   otpInput.value = otpInput.value.replace(/\D/g, "").slice(0, 6);
-  setOtpMessage(HINT_TEXT, false);
+  setOtpMessage("");
 });
 
 resendBtn.addEventListener("click", () => {
   // Replace with a real "resend OTP" API call.
   console.log("Resend OTP to", sentTo.textContent);
-  setOtpMessage("A new code has been sent.", false);
+  setOtpMessage("A new code has been sent.", "ok");
   startResendCountdown();
 });
 
@@ -150,7 +184,7 @@ otpForm.addEventListener("submit", (event) => {
   event.preventDefault();
 
   if (otpInput.value.length !== 6) {
-    setOtpMessage("Enter all 6 digits.", true);
+    setOtpMessage("Enter all 6 digits.", "error");
     return;
   }
 
@@ -167,9 +201,4 @@ otpForm.addEventListener("submit", (event) => {
   }, 1000);
 });
 
-/* ---------- Verify past tenancy ---------- */
-verifyLink.addEventListener("click", (event) => {
-  event.preventDefault();
-  // Point this to your past-tenancy verification page.
-  console.log("Verify Past Tenancy clicked");
-});
+applyRole();
