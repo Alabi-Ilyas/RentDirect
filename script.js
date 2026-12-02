@@ -197,7 +197,9 @@ otpForm.addEventListener("submit", (event) => {
     verifyBtn.textContent = "Verify & Continue";
     console.log("OTP verified", { role: selectedRole, code: otpInput.value });
     closeOtpModal();
-    window.location.href = `listings.html?role=${selectedRole}`;
+    window.location.href = selectedRole === "landlord"
+      ? "landlord/index.html#/dashboard"
+      : `listings.html?role=${selectedRole}`;
   }, 1000);
 });
 
