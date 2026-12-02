@@ -199,7 +199,7 @@ otpForm.addEventListener("submit", (event) => {
     closeOtpModal();
     window.location.href = selectedRole === "landlord"
       ? "landlord/index.html#/dashboard"
-      : `listings.html?role=${selectedRole}`;
+      : `tenant/listings.html?role=${selectedRole}`;
   }, 1000);
 });
 
