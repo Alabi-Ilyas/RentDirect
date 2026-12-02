@@ -174,7 +174,10 @@ function render() {
   const route = (location.hash.replace("#/", "") || "kyc");
   document.querySelectorAll("[data-nav]").forEach(a => a.dataset.nav === route ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"));
   const views = { kyc: viewKyc, listing: () => [viewStep1, viewStep2, viewStep3][state.step - 1](), dashboard: viewDashboard };
-  $("#app").innerHTML = (views[route] || viewKyc)();
+  const app = $("#app");
+  const key = route + (route === "listing" ? state.step : "");
+  app.innerHTML = (views[route] || viewKyc)();
+  if (key !== render.last) { render.last = key; app.classList.remove("enter"); void app.offsetWidth; app.classList.add("enter"); }
 }
 const go = h => { if (location.hash === h) render(); else location.hash = h; };
 window.addEventListener("hashchange", () => { state.errors = {}; render(); window.scrollTo(0, 0); });

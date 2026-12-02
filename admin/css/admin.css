@@ -96,3 +96,28 @@ h1{font-size:18px;font-weight:700;letter-spacing:-.01em}
 
 .out{display:inline-block;margin-bottom:14px;color:var(--grey-text);font-weight:600;font-size:13px;text-decoration:none}
 .out:hover{text-decoration:underline}
+
+/* ---------- Polish: details only (no size or colour changes) ---------- */
+:root{color-scheme:light}
+html{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;text-rendering:optimizeLegibility;scroll-behavior:smooth}
+::selection{background:rgba(46,131,89,.2)}
+h1,h2,h3{text-wrap:balance}
+.sub{text-wrap:pretty}
+
+button,.tab,.doc,.btn,.metric,.result,.case,select,.views button{
+  transition:background-color .18s ease,border-color .18s ease,box-shadow .18s ease,transform .12s ease,filter .18s ease,color .18s ease}
+
+.views button:not([aria-selected="true"]):hover{color:#555}
+.tab:not([aria-selected="true"]):hover{background:rgba(255,255,255,.4)}
+.btn:hover{box-shadow:0 6px 14px rgba(0,0,0,.14)}
+.btn:active{transform:translateY(1px) scale(.995);box-shadow:none}
+.btn-soft:hover{filter:brightness(.97)}
+.metric{box-shadow:0 1px 2px rgba(0,0,0,.08),0 3px 10px rgba(0,0,0,.12)}
+.metric:hover{transform:translateY(-1px);box-shadow:0 2px 4px rgba(0,0,0,.08),0 8px 18px rgba(0,0,0,.14)}
+.case.proof{box-shadow:0 1px 2px rgba(0,0,0,.08),0 4px 12px rgba(0,0,0,.12)}
+.doc:hover{box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.reject-panel select:focus{outline:none;box-shadow:0 0 0 3px rgba(214,56,72,.2)}
+.reject-panel{animation:rise .22s ease both}
+.result{animation:rise .25s ease both}
+@keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
