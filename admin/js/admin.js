@@ -1,162 +1,242 @@
-/* ---------- State (swap for fetch() calls when the backend is ready) ---------- */
+/* Admin screens. All server calls go through window.RD_API (see ../shared/api.js). */
+const C = window.RD_CONFIG, api = window.RD_API;
+
 const state = {
-  tab: "kyc",
-  kyc:   { name: "BABATUNDE ADEYEMI", match: 100, status: "pending", rejecting: false },
-  proof: { reviewer: "Chinedu O.", property: "2-Bed Flat, Yaba",
-           text: "Direct landlord without agent wahala. Compound never floods even in July heavy rains...", status: "pending" },
-  flag:  { title: "Cheap 2-Bed in Lekki", reports: 2,
-           reason: "Agent pretending to be landlord and demanding N10,000 inspection fee.", status: "pending" },
-  rejectReasons: [
-    "Name on Utility Bill does not match Government ID",
-    "Government ID is expired or unreadable",
-    "Ownership document is not for this property"
-  ],
-  metrics: {
-    cards: [
-      { label: "North star metric",   value: "342",   delta: "Physical Viewing Attended (+28%)", valueGreen: false, deltaDim: false },
-      { label: "Verified live listing", value: "128", delta: "Physical Viewing Attended (+28%)", valueGreen: false, deltaDim: true },
-      { label: "Viewing-to-let rate", value: "34.5%", delta: "Physical Viewing Attended (+28%)", valueGreen: false, deltaDim: false },
-      { label: "North star metric",   value: "0.4%",  delta: "Physical Viewing Attended (+28%)", valueGreen: true,  deltaDim: true }
-    ],
-    hoods: [
-      { name: "Yaba (Sabo / Akoko)",          listings: 54, avg: "N1.65M", pct: 80 },
-      { name: "Surulere (Aguda / Bode Thomas)", listings: 46, avg: "N1.20M", pct: 55 },
-      { name: "Lekki Phase 1 (Pilot)",        listings: 28, avg: "N1.65M", pct: 40 }
-    ]
-  }
+  tab: "kyc", loading: false, error: "",
+  kyc: [], flags: [], reviews: [], reviewsNote: "",
+  rejecting: null, busyId: null, done: {}, rowErr: {},
+  metrics: null, metricsErr: "", metricsLoading: false
 };
+const REJECT_REASONS = [
+  "Name on Utility Bill does not match Government ID",
+  "Government ID is expired or unreadable",
+  "Ownership document is not for this property"
+];
 
 /* ---------- Helpers ---------- */
 const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tick = '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22l9 10L34 6"/></svg>';
 const say = msg => { $("#live").textContent = msg; };
-const open = n => n.status === "pending" ? 1 : 0;
+const first = (o, ...keys) => { for (const k of keys) { const v = o && o[k]; if (v !== undefined && v !== null && v !== "") return v; } };
+const naira = v => { v = Number(v); return !v ? "—" : v >= 1e6 ? "N" + (v / 1e6).toFixed(2).replace(/0$/, "") + "M" : "N" + v.toLocaleString("en-NG"); };
+const finished = ["approved", "verified", "rejected", "resolved", "dismissed", "closed", "suspended"];
+const pending = x => !finished.includes(String(first(x, "status", "verification_status") || "").toLowerCase());
 
-/* ---------- Tabs ---------- */
-function renderTabs() {
-  const items = [
-    ["kyc",   "1. Landlord KYC",  open(state.kyc)],
-    ["proof", "2. Review Proof",  open(state.proof)],
-    ["flags", "3. Fraud Flags",   open(state.flag)]
-  ];
-  $("#tabs").innerHTML = items.map(([id, label, n]) =>
-    `<button class="tab" role="tab" data-tab="${id}" aria-selected="${state.tab === id}">${label} (${n})</button>`
-  ).join("");
+/* ---------- Normalisers (the response fields are not fully documented yet) ---------- */
+function docOf(item, kind) {
+  const direct = kind === "id"
+    ? first(item, "gov_id_url", "government_id_url", "gov_id", "id_document_url")
+    : first(item, "ownership_proof_url", "ownership_proof", "proof_url");
+  if (direct) return api.fileUrl(typeof direct === "string" ? direct : direct.url);
+  const docs = Array.isArray(item.documents) ? item.documents : [];
+  const hit = docs.find(d => new RegExp(kind === "id" ? "gov|id" : "own|proof", "i").test(d.type || d.name || ""));
+  return hit ? api.fileUrl(hit.url) : "";
 }
+const kycItem = v => ({
+  id: api.idOf(v),
+  name: first(v, "full_name", "landlord_name", "name") || (v.landlord && first(v.landlord, "full_name", "name")) || "Landlord",
+  idDoc: docOf(v, "id"), proofDoc: docOf(v, "proof"),
+  match: first(v, "name_match", "name_match_score", "name_match_percent")
+});
+const flagItem = r => ({
+  id: api.idOf(r),
+  listingId: first(r, "listing_id") || (r.listing && api.idOf(r.listing)),
+  title: first(r, "listing_title") || (r.listing && r.listing.title) || "Listing",
+  count: first(r, "report_count", "reports_count", "count") || 1,
+  reason: first(r, "reason", "description", "message", "details") || "No reason given"
+});
 
-/* ---------- Panels ---------- */
-function renderKyc() {
-  const k = state.kyc;
-  let actions;
-  if (k.status === "approved") {
-    actions = `<div class="result ok">${tick}<span>Approved</span></div>`;
-  } else if (k.status === "rejected") {
-    actions = `<div class="result no"><span>Rejected: ${k.reasonText}</span></div>`;
-  } else {
-    actions = `
-      <div class="stack">
-        <button class="btn btn-soft" id="rejectBtn" aria-expanded="${k.rejecting}">Reject with Reason</button>
-        <button class="btn btn-green" id="approveBtn">Approve Landlord KYC</button>
-      </div>
-      ${k.rejecting ? `
-      <div class="reject-panel">
-        <label for="reason">Select Rejection Reason:</label>
-        <select id="reason">
-          <option value="">Choose a reason</option>
-          ${state.rejectReasons.map(r => `<option>${r}</option>`).join("")}
-        </select>
-        <p class="err" id="err"></p>
-        <button class="btn" id="confirmReject">Confirm Rejection</button>
-      </div>` : ""}`;
+/* ---------- Data loading ---------- */
+async function loadQueues() {
+  state.loading = true; state.error = ""; render();
+  const [v, r] = await Promise.allSettled([api.admin.verifications(), api.admin.reports()]);
+  if ([v, r].some(x => x.status === "rejected" && [401, 403].includes(x.reason.status))) return lock("That key was not accepted.");
+  state.kyc = v.status === "fulfilled" ? api.asList(v.value, "verifications").filter(pending).map(kycItem) : [];
+  state.flags = r.status === "fulfilled" ? api.asList(r.value, "reports").filter(pending).map(flagItem) : [];
+  const failed = [v, r].find(x => x.status === "rejected");
+  if (failed) state.error = failed.reason.message;
+
+  const path = C.ENDPOINTS.adminReviews;
+  if (!path) state.reviewsNote = "The review-moderation endpoint isn’t available on the server yet, so there is nothing to approve here.";
+  else {
+    try {
+      state.reviews = api.asList(await api.request(path, { admin: true }), "reviews").map(x => ({
+        id: api.idOf(x), reviewer: first(x, "reviewer_name") || "Reviewer", property: first(x, "listing_title") || "", text: first(x, "text", "body", "comment") || ""
+      }));
+    } catch (e) { state.reviewsNote = e.message; }
   }
-  return `
-    <div class="docs">
-      <div class="doc"><h3>Government ID</h3><div class="file">[NIN Card: ${k.name}]</div></div>
-      <div class="doc"><h3>OWNERSHIP PROOF</h3><div class="file">Deed/Utility Bill: ${k.name}</div></div>
+  state.loading = false; render();
+}
+
+function lock(message) {
+  api.clearAdminKey(); $("#gateErr").textContent = message || "";
+  $("#app").classList.add("hidden"); $("#gate").classList.remove("hidden"); $("#signout").classList.add("hidden");
+  state.loading = false;
+}
+function unlock() {
+  $("#gate").classList.add("hidden"); $("#app").classList.remove("hidden"); $("#signout").classList.remove("hidden");
+  loadQueues();
+}
+
+/* ---------- Views ---------- */
+const open = () => ({ kyc: state.kyc.filter(x => !state.done[x.id]).length, proof: state.reviews.length, flags: state.flags.filter(x => !state.done[x.id]).length });
+
+function renderTabs() {
+  const n = open();
+  const items = [["kyc", "1. Landlord KYC", n.kyc], ["proof", "2. Review Proof", n.proof], ["flags", "3. Fraud Flags", n.flags]];
+  $("#tabs").innerHTML = items.map(([id, label, c]) =>
+    `<button class="tab" role="tab" data-tab="${id}" aria-selected="${state.tab === id}">${label} (${c})</button>`).join("");
+}
+
+const empty = msg => `<p class="note empty-note">${esc(msg)}</p>`;
+const link = (url, label) => url ? `<a class="doclink" href="${esc(url)}" target="_blank" rel="noopener">View ${label} ↗</a>` : `<span class="doclink off">No ${label} on file</span>`;
+
+function kycView(k) {
+  const doneState = state.done[k.id];
+  const rejecting = state.rejecting === k.id, busy = state.busyId === k.id;
+  let actions;
+  if (doneState === "approved") actions = `<div class="result ok">${tick}<span>Approved</span></div>`;
+  else if (doneState && doneState.startsWith("rejected")) actions = `<div class="result no"><span>Rejected: ${esc(doneState.slice(9))}</span></div>`;
+  else actions = `
+    <div class="stack">
+      <button class="btn btn-soft" data-reject="${esc(k.id)}" aria-expanded="${rejecting}" ${busy ? "disabled" : ""}>Reject with Reason</button>
+      <button class="btn btn-green" data-approve="${esc(k.id)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? "Saving…" : "Approve Landlord KYC"}</button>
     </div>
-    <div class="match">${tick}<span>Automated Name Match: ${k.match}% Match</span></div>
-    <div class="actions">${actions}</div>`;
+    ${rejecting ? `<div class="reject-panel">
+      <label for="reason">Select Rejection Reason:</label>
+      <select id="reason"><option value="">Choose a reason</option>${REJECT_REASONS.map(r => `<option>${r}</option>`).join("")}</select>
+      <p class="err" id="err"></p><button class="btn" data-confirm="${esc(k.id)}" ${busy ? "disabled" : ""}>Confirm Rejection</button></div>` : ""}`;
+  const m = k.match != null && k.match !== "" ? `${String(k.match).replace(/%$/, "")}% Match` : "";
+  return `<article class="item">
+    <p class="who">${esc(k.name)}</p>
+    <div class="docs">
+      <div class="doc"><h3>Government ID</h3><div class="file">${link(k.idDoc, "ID")}</div></div>
+      <div class="doc"><h3>OWNERSHIP PROOF</h3><div class="file">${link(k.proofDoc, "proof")}</div></div>
+    </div>
+    ${m ? `<div class="match">${tick}<span>Automated Name Match: ${esc(m)}</span></div>` : ""}
+    ${state.rowErr[k.id] ? `<p class="err">${esc(state.rowErr[k.id])}</p>` : ""}
+    <div class="actions">${actions}</div></article>`;
 }
 
-function renderProof() {
-  const p = state.proof;
-  return `<div class="case proof">
-    <h2>Reviewer: ${p.reviewer} (Property: ${p.property})</h2>
-    <p class="quote">“${p.text}”</p>
-    ${p.status === "approved"
-      ? `<div class="result ok" style="margin:0">${tick}<span>Review published</span></div>`
-      : `<button class="btn btn-green" id="publishBtn">Approve &amp; Publish Review</button>`}
-  </div>`;
-}
-
-function renderFlags() {
-  const f = state.flag;
+function flagView(f) {
+  const d = state.done[f.id], busy = state.busyId === f.id;
   return `<div class="case flag">
-    <h2>Flagged Listing: “${f.title}” (Reported by ${f.reports} Tenants)</h2>
-    <p class="reason">Reason: “${f.reason}”</p>
-    ${f.status === "banned"
-      ? `<div class="result no" style="margin:0"><span>Listing suspended and landlord banned</span></div>`
-      : `<button class="btn btn-red" id="banBtn">Suspend Listing &amp; Ban Fraudster</button>`}
+    <h2>Flagged Listing: “${esc(f.title)}” (Reported by ${esc(f.count)} ${Number(f.count) === 1 ? "Tenant" : "Tenants"})</h2>
+    <p class="reason">Reason: “${esc(f.reason)}”</p>
+    ${state.rowErr[f.id] ? `<p class="err">${esc(state.rowErr[f.id])}</p>` : ""}
+    ${d ? `<div class="result no" style="margin:0"><span>Listing suspended</span></div>`
+        : `<button class="btn btn-red" data-ban="${esc(f.id)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? "Saving…" : "Suspend Listing &amp; Ban Fraudster"}</button>`}
   </div>`;
 }
 
 function render() {
+  if (!api.hasAdminKey()) return;
   renderTabs();
-  $("#panel").innerHTML = { kyc: renderKyc, proof: renderProof, flags: renderFlags }[state.tab]();
+  let html;
+  if (state.loading) html = empty("Loading the queue…");
+  else {
+    const err = state.error ? `<p class="err">${esc(state.error)}</p>` : "";
+    if (state.tab === "kyc") html = err + (state.kyc.length ? state.kyc.map(kycView).join("") : empty("No landlord verifications waiting."));
+    else if (state.tab === "proof") html = state.reviews.length
+      ? state.reviews.map(r => `<div class="case proof"><h2>Reviewer: ${esc(r.reviewer)} (Property: ${esc(r.property)})</h2><p class="quote">“${esc(r.text)}”</p></div>`).join("")
+      : empty(state.reviewsNote || "No reviews waiting.");
+    else html = err + (state.flags.length ? state.flags.map(flagView).join("") : empty("No flagged listings."));
+  }
+  $("#panel").innerHTML = html;
 }
 
 /* ---------- Metrics ---------- */
+async function loadMetrics() {
+  state.metricsLoading = true; state.metricsErr = ""; renderMetrics();
+  try { state.metrics = await api.admin.analytics(); }
+  catch (e) { if ([401, 403].includes(e.status)) return lock("That key was not accepted."); state.metricsErr = e.message; }
+  state.metricsLoading = false; renderMetrics();
+}
 function renderMetrics() {
-  const m = state.metrics;
-  $("#metrics").innerHTML = `
-    <div class="cards">${m.cards.map(c => `
-      <div class="metric">
-        <h3>${c.label}</h3>
-        <div class="num ${c.valueGreen ? "g" : ""}">${c.value}</div>
-        <div class="delta ${c.deltaDim ? "dim" : ""}">${c.delta}</div>
-      </div>`).join("")}
-    </div>
-    <div class="hoods">
-      <h2>Verified Listings &amp; Average Total Move-In Cost by Pilot Neighbourhood</h2>
-      ${m.hoods.map(h => `
-        <div class="hood">
-          <div class="row">
-            <span class="name">${h.name}</span>
-            <span class="meta">${h.listings} listings • Avg Move-In: <b>${h.avg}</b></span>
-          </div>
-          <div class="track" role="img" aria-label="${h.name}: ${h.listings} listings, average move-in ${h.avg}">
-            <div class="fill" data-w="${h.pct}"></div>
-          </div>
-        </div>`).join("")}
-    </div>`;
+  const box = $("#metrics");
+  if (state.metricsLoading) return void (box.innerHTML = empty("Loading metrics…"));
+  if (state.metricsErr) return void (box.innerHTML = `<p class="err">${esc(state.metricsErr)}</p>`);
+  const a = state.metrics || {}, g = (...k) => first(a, ...k) ?? first(a.summary || {}, ...k) ?? first(a.totals || {}, ...k);
+  const pct = v => v == null ? "—" : (Number(v) <= 1 ? (Number(v) * 100).toFixed(1) : Number(v)) + "%";
+  const cards = [
+    ["North star metric", g("physical_viewings_attended", "viewings_attended", "north_star", "north_star_metric"), "Physical Viewing Attended", false],
+    ["Verified live listing", g("verified_live_listings", "live_listings", "active_listings"), "Listings live and verified", false],
+    ["Viewing-to-let rate", pct(g("viewing_to_let_rate", "viewing_to_let")), "Viewings that became lettings", false],
+    ["Fraud report rate", pct(g("fraud_report_rate", "report_rate", "fraud_rate")), "Reports per live listing", true]
+  ];
+  const hoods = [].concat(g("neighbourhoods", "by_neighbourhood", "neighbourhood_stats") || []);
+  const max = Math.max(1, ...hoods.map(h => Number(first(h, "listings", "listing_count", "count")) || 0));
+  const known = cards.some(c => c[1] != null && c[1] !== "—") || hoods.length;
+  if (!known) console.info("Unrecognised /admin/analytics payload:", state.metrics);
+  box.innerHTML = `${known ? "" : '<p class="note">The analytics response has fields this screen doesn’t recognise yet (see the browser console).</p>'}
+    <div class="cards">${cards.map(([l, v, s, green]) => `
+      <div class="metric"><h3>${l}</h3><div class="num ${green ? "g" : ""}">${esc(v ?? "—")}</div><div class="delta">${s}</div></div>`).join("")}</div>
+    <div class="hoods"><h2>Verified Listings &amp; Average Total Move-In Cost by Pilot Neighbourhood</h2>
+      ${hoods.length ? hoods.map(h => {
+        const n = Number(first(h, "listings", "listing_count", "count")) || 0;
+        const name = first(h, "name", "neighbourhood", "neighbourhood_name", "neighbourhood_id");
+        const avg = first(h, "avg_move_in_ngn", "avg_total_move_in_ngn", "avg_move_in", "average_move_in");
+        return `<div class="hood"><div class="row"><span class="name">${esc(name)}</span>
+          <span class="meta">${n} listings • Avg Move-In: <b>${naira(avg)}</b></span></div>
+          <div class="track" role="img" aria-label="${esc(name)}: ${n} listings"><div class="fill" data-w="${Math.round(n / max * 100)}"></div></div></div>`;
+      }).join("") : empty("No neighbourhood data yet.")}</div>`;
   requestAnimationFrame(() => document.querySelectorAll(".fill").forEach(f => f.style.width = f.dataset.w + "%"));
 }
 
+/* ---------- Actions ---------- */
+async function approve(id) {
+  state.busyId = id; state.rowErr[id] = ""; render();
+  try { await api.admin.reviewVerification(id, "approved"); state.done[id] = "approved"; say("Landlord KYC approved"); }
+  catch (e) { state.rowErr[id] = e.message; }
+  state.busyId = null; render();
+}
+async function confirmReject(id) {
+  const reason = $("#reason").value;
+  if (!reason) { $("#err").textContent = "Choose a reason before confirming."; return; }
+  state.busyId = id; state.rowErr[id] = ""; render();
+  try { await api.admin.reviewVerification(id, "rejected", reason); state.done[id] = "rejected: " + reason; state.rejecting = null; say("Landlord KYC rejected"); }
+  catch (e) { state.rowErr[id] = e.message; }
+  state.busyId = null; render();
+}
+async function ban(id) {
+  const f = state.flags.find(x => x.id === id); if (!f) return;
+  state.busyId = id; state.rowErr[id] = ""; render();
+  try {
+    if (f.listingId) await api.admin.setListingStatus(f.listingId, "suspended");
+    await api.admin.updateReport(id, "resolved");
+    state.done[id] = "suspended"; say("Listing suspended");
+  } catch (e) { state.rowErr[id] = e.message; }
+  state.busyId = null; render();
+}
+
 /* ---------- Events ---------- */
-document.addEventListener("click", e => {
-  const t = e.target.closest("button"); if (!t) return;
-
-  if (t.dataset.view) {
+document.addEventListener("click", ev => {
+  const t = ev.target.closest("button"); if (!t || t.disabled) return;
+  const ds = t.dataset;
+  if (t.id === "gateGo") tryKey();
+  else if (t.id === "signout") lock("");
+  else if (ds.view) {
     document.querySelectorAll(".views button").forEach(b => b.setAttribute("aria-selected", b === t));
-    $("#queue").classList.toggle("hidden", t.dataset.view !== "queue");
-    $("#metrics").classList.toggle("hidden", t.dataset.view !== "metrics");
-    if (t.dataset.view === "metrics") renderMetrics();
-    return;
+    $("#queue").classList.toggle("hidden", ds.view !== "queue");
+    $("#metrics").classList.toggle("hidden", ds.view !== "metrics");
+    if (ds.view === "metrics") loadMetrics();
   }
-  if (t.dataset.tab) { state.tab = t.dataset.tab; render(); return; }
-
-  switch (t.id) {
-    case "approveBtn":    state.kyc.status = "approved"; state.kyc.rejecting = false; say("Landlord KYC approved"); render(); break;
-    case "rejectBtn":     state.kyc.rejecting = !state.kyc.rejecting; render(); if (state.kyc.rejecting) $("#reason").focus(); break;
-    case "confirmReject": {
-      const v = $("#reason").value;
-      if (!v) { $("#err").textContent = "Choose a reason before confirming."; return; }
-      state.kyc.status = "rejected"; state.kyc.reasonText = v; state.kyc.rejecting = false;
-      say("Landlord KYC rejected"); render(); break;
-    }
-    case "publishBtn":    state.proof.status = "approved"; say("Review published"); render(); break;
-    case "banBtn":        state.flag.status = "banned"; say("Listing suspended and landlord banned"); render(); break;
-  }
+  else if (ds.tab) { state.tab = ds.tab; render(); }
+  else if (ds.approve) approve(ds.approve);
+  else if (ds.reject) { state.rejecting = state.rejecting === ds.reject ? null : ds.reject; render(); if (state.rejecting) $("#reason").focus(); }
+  else if (ds.confirm) confirmReject(ds.confirm);
+  else if (ds.ban) ban(ds.ban);
 });
+$("#adminKey").addEventListener("keydown", e => { if (e.key === "Enter") tryKey(); });
 
-render();
+async function tryKey() {
+  const key = $("#adminKey").value.trim();
+  if (!key) { $("#gateErr").textContent = "Enter the admin key."; return; }
+  api.setAdminKey(key); $("#gateErr").textContent = ""; $("#gateGo").disabled = true;
+  try { await api.admin.verifications(); $("#adminKey").value = ""; unlock(); }
+  catch (e) { api.clearAdminKey(); $("#gateErr").textContent = [401, 403].includes(e.status) ? "That key was not accepted." : e.message; }
+  $("#gateGo").disabled = false;
+}
+
+if (api.hasAdminKey()) unlock(); else lock("");

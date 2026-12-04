@@ -1,37 +1,31 @@
-/* ---------- State (swap for fetch() calls when the backend is ready) ---------- */
+/* Landlord screens. All server calls go through window.RD_API (see ../shared/api.js). */
+const C = window.RD_CONFIG, api = window.RD_API;
+const MIN_PHOTOS = 1, MAX_PHOTOS = 6, MAX_BYTES = 5 * 1024 * 1024, PHOTO_TYPES = ["image/jpeg", "image/png"];
+
+/* The backend has no "my listings" endpoint yet, so this browser remembers the ids of listings
+   it created and loads each with GET /listings/{id}. Replace with a real endpoint when it exists. */
+const mine = {
+  key: "rd_my_listings",
+  get() { try { return JSON.parse(localStorage.getItem(this.key) || "[]"); } catch { return []; } },
+  add(id) { const a = this.get().filter(x => x !== id); a.unshift(id); try { localStorage.setItem(this.key, JSON.stringify(a)); } catch { /* ignore */ } }
+};
+
 const state = {
-  tab: "live",
-  step: 1,
-  notice: "",
-  errors: {},
-  kyc: {
-    id:    { name: "NIN_Babatunde_Adeyemi.pdf" },
-    proof: { name: "NIN_Babatunde_Adeyemi.pdf" }
-  },
+  tab: "live", step: 1, notice: "", errors: {}, busy: false,
+  kyc: { id: null, proof: null, submitted: false },
   draft: {
-    title: "", hood: "", photos: [],
-    video: { name: "Walkthrough_tour_apartment.mp4 (12.5MB)" },
+    title: "", type: "", hood: "", address: "", photos: [], video: null, imageUrls: null,
     costs: { rent: "", service: "", caution: "", legal: "0" },
-    none:  { service: false, caution: false },
+    none: { service: false, caution: false },
     slots: [
-      { label: "Saturday (10 AM - 2 PM)", on: true },
-      { label: "Sundays (2 PM - 5 PM)",   on: true },
-      { label: "Wednesday (4 PM - 6 PM)", on: false }
+      { label: "Saturday (10 AM - 2 PM)", day: "saturday", start: "10:00", end: "14:00", on: true },
+      { label: "Sundays (2 PM - 5 PM)", day: "sunday", start: "14:00", end: "17:00", on: true },
+      { label: "Wednesday (4 PM - 6 PM)", day: "wednesday", start: "16:00", end: "18:00", on: false }
     ]
   },
-  requests: [
-    { id: 1, name: "Damilola Adewale", flat: ["Newly Renovated", "2-Bedroom Flat"], when: "Sat, Nov 21 • 11:00 AM", secs: 6135,  status: "pending" },
-    { id: 2, name: "Ibrahim Musa",     flat: ["Executive Mini-Flat", "1-Bedroom Flat"], when: "Sat, Nov 22 • 2:00 PM", secs: 11700, status: "pending" }
-  ],
-  props: [
-    { id: 1, name: "Spacious 3-Bedroom Flat With BQ", hood: "Ikeja GRA",                 total: 2600000, status: "live" },
-    { id: 2, name: "Newly Renovated 2-Bedroom Flat",  hood: "Yaba (Sabo)",               total: 1800000, status: "live" },
-    { id: 3, name: "Executive Mini-Flat (1-Bedroom)", hood: "Surulere (Aguda)",          total: 1125000, status: "live" },
-    { id: 4, name: "Modern Self-Contain Studio",      hood: "Lekki Phase 1 (Admiralty)", total: 1500000, status: "live" }
-  ]
+  requests: [], requestsNote: "", props: [], loading: false, loaded: false
 };
 const HOODS = ["Yaba (Sabo / Akoko)", "Surulere (Aguda / Bode Thomas)", "Lekki Phase 1 (Pilot)"];
-const MIN_PHOTOS = 6, MAX_PHOTOS = 8;
 
 /* ---------- Helpers ---------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -39,7 +33,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const naira = n => "₦" + Number(n || 0).toLocaleString("en-NG");
 const say = m => { $("#live").textContent = m; };
 const hms = s => [s / 3600, (s % 3600) / 60, s % 60].map(v => String(Math.floor(v)).padStart(2, "0")).join(":");
-const err = k => state.errors[k] ? `<p class="err" role="alert">${state.errors[k]}</p>` : "";
+const err = k => state.errors[k] ? `<p class="err" role="alert">${esc(state.errors[k])}</p>` : "";
+const busyAttr = () => state.busy ? 'disabled aria-busy="true"' : "";
 const total = () => {
   const c = state.draft.costs, n = state.draft.none;
   return (+c.rent || 0) + (n.service ? 0 : +c.service || 0) + (n.caution ? 0 : +c.caution || 0) + (+c.legal || 0);
@@ -54,23 +49,25 @@ const icons = {
 
 /* ---------- KYC ---------- */
 function viewKyc() {
-  const card = (key, icon, title, hint) => `
-    <div class="drop">
+  const k = state.kyc;
+  const card = (key, icon, title, hint) => {
+    const f = k[key];
+    const label = k.submitted ? "✓ Submitted" : f ? "✓ Selected" : "Choose file";
+    return `<div class="drop">
       <div class="drop-h">${icon}<h3>${title}</h3></div>
       <p class="hint">${hint}</p>
-      <label class="file">
-        <span>${esc(state.kyc[key].name)}</span><b class="ok">✓ Uploaded</b>
-        <input class="vh" type="file" data-kyc="${key}" accept=".pdf,image/*" aria-label="Replace ${title}">
-      </label>
+      <label class="file"><span>${f ? esc(f.name) : "No file chosen"}</span><b class="${f || k.submitted ? "ok" : "muted"}">${label}</b>
+        <input class="vh" type="file" data-kyc="${key}" accept=".pdf,image/jpeg,image/png" aria-label="Choose ${title}" ${k.submitted ? "disabled" : ""}></label>
     </div>`;
+  };
   return `
     <div class="head"><h1>Landlord &amp; Caretaker Verification (KYC)</h1><span class="badge pending">STATUS: PENDING</span></div>
     <p class="lead">Required before publishing listings. Listings remain in Draft until approved by Admin</p>
     <div class="drops">
       ${card("id", icons.doc, "1. Valid Government ID", "NIN Slip, Nigerian Driver’s License, or International Passport")}
       ${card("proof", icons.bld, "2. Proof of Ownership / Caretaker Auth", "Title deed, tenancy agreement or caretaker authorisation letter")}
-    </div>
-    <button class="btn wide" id="kycNext">Continue to Create Draft Listing →</button>`;
+    </div>${err("kyc")}
+    <button class="btn wide" id="kycNext" ${busyAttr()}>${state.busy ? "Uploading…" : "Continue to Create Draft Listing →"}</button>`;
 }
 
 /* ---------- Listing wizard ---------- */
@@ -79,30 +76,35 @@ function viewStep1() {
   const tiles = Array.from({ length: Math.max(3, d.photos.length) }, (_, i) => {
     const p = d.photos[i];
     return p
-      ? `<div class="tile"><img src="${p.url}" alt="${esc(p.name)}"><button data-rm="${i}" aria-label="Remove ${esc(p.name)}">×</button></div>`
+      ? `<div class="tile"><img src="${p.url}" alt="${esc(p.file.name)}"><button data-rm="${i}" aria-label="Remove ${esc(p.file.name)}">×</button></div>`
       : `<div class="tile">${icons.img}</div>`;
   }).join("");
+  const video = C.FEATURES.videoUpload
+    ? `<label class="vrow"><span>${d.video ? esc(d.video.name) : "Choose a walkthrough video"}</span>${d.video ? '<span class="chip">Ready</span>' : ""}
+        <input class="vh" type="file" id="video" accept="video/*"></label>${err("video")}`
+    : `<div class="vrow muted-row"><span>Walkthrough video</span><span class="chip soon">Coming soon</span></div>
+       <p class="note">Video upload isn’t available on the server yet, so it isn’t required for now.</p>`;
   return `
     <div class="head"><h1>Step 1: Property Details &amp; Walkthrough Media</h1><span class="badge draft">Status: <b>DRAFT</b></span></div>
     <div class="cols">
       <div>
         <div class="field"><label for="title">Property Name/Title</label>
           <input type="text" id="title" value="${esc(d.title)}" autocomplete="off">${err("title")}</div>
+        <div class="field"><label for="type">Property Type</label>
+          <select id="type"><option value="">Choose a type</option>${C.PROPERTY_TYPES.map(([v, l]) => `<option value="${v}" ${d.type === v ? "selected" : ""}>${l}</option>`).join("")}</select>${err("type")}</div>
         <div class="field"><label for="hood">Price Neighbourhood</label>
           <input type="text" id="hood" list="hoods" value="${esc(d.hood)}" autocomplete="off">
           <datalist id="hoods">${HOODS.map(h => `<option value="${h}">`).join("")}</datalist>${err("hood")}</div>
+        <div class="field"><label for="address">Street Address</label>
+          <input type="text" id="address" value="${esc(d.address)}" autocomplete="off">${err("address")}</div>
       </div>
       <div class="photos">
-        <label class="drop-label">${icons.up}<span><b>Property Photos</b> (${MIN_PHOTOS}-${MAX_PHOTOS} Minimum Uploaded)  ${d.photos.length}/${MAX_PHOTOS}</span>
-          <input class="vh" type="file" id="photos" accept="image/*" multiple></label>
+        <label class="drop-label">${icons.up}<span><b>Property Photos</b> (JPEG or PNG, up to ${MAX_PHOTOS})  ${d.photos.length}/${MAX_PHOTOS}</span>
+          <input class="vh" type="file" id="photos" accept="image/jpeg,image/png" multiple></label>
         <div class="tiles">${tiles}</div>${err("photos")}
       </div>
     </div>
-    <div class="video">
-      <h2>Mandatory Walkthrough Video (Essential)</h2>
-      <label class="vrow"><span>${d.video ? esc(d.video.name) : "Choose a walkthrough video"}</span>${d.video ? '<span class="chip">100% Ready</span>' : ""}
-        <input class="vh" type="file" id="video" accept="video/*"></label>${err("video")}
-    </div>
+    <div class="video"><h2>Mandatory Walkthrough Video (Essential)</h2>${video}</div>
     <button class="btn step" id="next1">Next: Mandatory Cost Breakdown →</button>`;
 }
 
@@ -135,38 +137,70 @@ function viewStep3() {
     <p class="lead">Tenants can only book times you mark available. Redis prevents double-booking</p>
     <div class="slots">${state.draft.slots.map((s, i) => `
       <label class="slot ${s.on ? "on" : ""}"><input type="checkbox" data-slot="${i}" ${s.on ? "checked" : ""}>${s.label}</label>`).join("")}
-    </div>${err("slots")}
-    <button class="btn step" id="publish">Publish Listing Live</button>
-    <button class="back" id="back">← Back to cost breakdown</button>`;
+    </div>${err("slots")}${err("publish")}
+    <button class="btn step" id="publish" ${busyAttr()}>${state.busy ? "Publishing…" : "Publish Listing Live"}</button>
+    <button class="back" id="back" ${busyAttr()}>← Back to cost breakdown</button>`;
 }
 
 /* ---------- Dashboard ---------- */
+const tabOf = s => ({ active: "live", booked: "live", pending_moderation: "draft", rented: "let", suspended: "suspended" }[s] || "draft");
+
 function viewDashboard() {
   const reqs = state.requests.map(r => {
     const right = r.status === "pending"
-      ? `<div class="rbtns"><button class="rbtn acc" data-acc="${r.id}">Accept</button><button class="rbtn dec" data-dec="${r.id}">Decline</button></div>`
+      ? `<div class="rbtns"><button class="rbtn acc" data-acc="${esc(r.id)}">Accept</button><button class="rbtn dec" data-dec="${esc(r.id)}">Decline</button></div>`
       : `<div class="state ${r.status}">${r.status.toUpperCase()}</div>`;
     return `<div class="req">
-      <div><div class="who">${esc(r.name)}</div>
-        <div class="what">${esc(r.flat[0])}<br>${esc(r.flat[1])}</div>
-        <div class="when">${esc(r.when)}</div>
-        ${r.status === "pending" ? `<div class="timer">${icons.clock}<span>Auto-expires in <span data-timer="${r.id}">${hms(r.secs)}</span> if ignored</span></div>` : ""}</div>
+      <div><div class="who">${esc(r.name)}</div><div class="what">${esc(r.flat)}</div><div class="when">${esc(r.when)}</div>
+        ${r.status === "pending" && r.secs != null ? `<div class="timer">${icons.clock}<span>Auto-expires in <span data-timer="${esc(r.id)}">${hms(r.secs)}</span> if ignored</span></div>` : ""}</div>
       ${right}</div>`;
   }).join("");
+  const reqBody = reqs || `<p class="empty">${esc(state.requestsNote || "No viewing requests right now.")}</p>`;
+
   const tabs = ["live", "draft", "let", "suspended"];
-  const list = state.props.filter(p => p.status === state.tab);
-  const props = list.length ? list.map(p => `
+  const list = state.props.filter(p => tabOf(p.status) === state.tab);
+  const emptyText = {
+    live: "No live properties yet. A listing goes live once admin approves it.",
+    draft: "Nothing waiting for review.", let: "No rented properties yet.", suspended: "No suspended properties."
+  }[state.tab];
+  const props = state.loading ? '<p class="empty">Loading your properties…</p>'
+    : list.length ? list.map(p => `
     <div class="prop"><div><h3>${esc(p.name)}</h3><div class="m">${esc(p.hood)}</div><div class="m">Total Move-In: ${naira(p.total)}</div></div>
-      ${p.status === "live" ? `<button class="letbtn" data-let="${p.id}">Mark as “Let” (Rented)</button>` : ""}</div>`).join("")
-    : `<p class="empty">No ${state.tab} properties yet.</p>`;
+      ${tabOf(p.status) === "live" ? `<button class="letbtn" data-let="${esc(p.id)}" ${busyAttr()}>Mark as “Let” (Rented)</button>` : ""}</div>`).join("")
+    : `<p class="empty">${emptyText}</p>`;
   const notice = state.notice ? `<p class="notice" role="status">${esc(state.notice)}</p>` : "";
-  return `${notice}
-    <section class="panel"><h2>Incoming Viewing Request (Redis Slot-Locked)</h2>
-      <div class="reqs">${reqs || '<p class="empty">No viewing requests right now.</p>'}</div></section>
+  return `${notice}${err("dash")}
+    <section class="panel"><h2>Incoming Viewing Request (Redis Slot-Locked)</h2><div class="reqs">${reqBody}</div></section>
     <section class="panel"><div class="ph"><h2>My Properties</h2>
       <div class="seg" role="tablist" aria-label="Property status">${tabs.map(t =>
         `<button role="tab" data-tab="${t}" aria-selected="${state.tab === t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div></div>
       <div class="props">${props}</div></section>`;
+}
+
+async function loadDashboard() {
+  state.loading = true; state.loaded = true; render();
+  const ids = mine.get();
+  const results = await Promise.allSettled(ids.map(id => api.listings.get(id)));
+  state.props = results.map((r, i) => r.status === "fulfilled" ? api.normalize.listing(r.value, ids[i]) : null).filter(Boolean);
+
+  const path = C.ENDPOINTS.landlordBookings;
+  if (!path) {
+    state.requests = [];
+    state.requestsNote = "Viewing requests will appear here once the server provides a list endpoint.";
+  } else {
+    try {
+      const rows = api.asList(await api.request(path), "bookings");
+      state.requests = rows.map(b => ({
+        id: api.idOf(b), status: "pending",
+        name: b.tenant_name || (b.tenant && b.tenant.name) || "Tenant",
+        flat: b.listing_title || (b.listing && b.listing.title) || "",
+        when: b.slot_label || b.scheduled_at || "",
+        secs: b.expires_at ? Math.max(0, Math.floor((new Date(b.expires_at) - Date.now()) / 1000)) : null
+      }));
+      state.requestsNote = "";
+    } catch (e) { state.requests = []; state.requestsNote = e.message; }
+  }
+  state.loading = false; render();
 }
 
 /* ---------- Router ---------- */
@@ -180,15 +214,20 @@ function render() {
   if (key !== render.last) { render.last = key; app.classList.remove("enter"); void app.offsetWidth; app.classList.add("enter"); }
 }
 const go = h => { if (location.hash === h) render(); else location.hash = h; };
-window.addEventListener("hashchange", () => { state.errors = {}; render(); window.scrollTo(0, 0); });
+window.addEventListener("hashchange", () => {
+  state.errors = {}; window.scrollTo(0, 0);
+  if (location.hash === "#/dashboard" && !state.loading) loadDashboard(); else render();
+});
 
 /* ---------- Validation ---------- */
 function validateStep1() {
   const d = state.draft, e = {};
   if (!d.title.trim()) e.title = "Enter a property name or title.";
+  if (!d.type) e.type = "Choose a property type.";
   if (!d.hood.trim()) e.hood = "Enter the neighbourhood.";
-  if (d.photos.length < MIN_PHOTOS) e.photos = `Add at least ${MIN_PHOTOS} photos (${d.photos.length} added).`;
-  if (!d.video) e.video = "A walkthrough video is required.";
+  if (!d.address.trim()) e.address = "Enter the street address.";
+  if (d.photos.length < MIN_PHOTOS) e.photos = `Add at least ${MIN_PHOTOS} photo${MIN_PHOTOS > 1 ? "s" : ""}.`;
+  if (C.FEATURES.videoUpload && !d.video) e.video = "A walkthrough video is required.";
   return e;
 }
 function validateStep2() {
@@ -201,66 +240,126 @@ function validateStep2() {
   return e;
 }
 
+/* ---------- Server actions ---------- */
+async function submitKyc() {
+  const k = state.kyc;
+  if (k.submitted) { state.step = 1; return go("#/listing"); }
+  if (!k.id || !k.proof) { state.errors = { kyc: "Choose both documents before continuing." }; return render(); }
+  state.busy = true; state.errors = {}; render();
+  try {
+    await api.landlord.submitVerification({ govId: k.id, ownershipProof: k.proof });
+    k.submitted = true; say("Documents submitted for review");
+    state.busy = false; state.step = 1; go("#/listing");
+  } catch (e) { state.busy = false; state.errors = { kyc: e.message }; render(); }
+}
+
+async function publish() {
+  const d = state.draft;
+  if (!d.slots.some(s => s.on)) { state.errors = { slots: "Choose at least one viewing slot." }; return render(); }
+  state.busy = true; state.errors = {}; render();
+  try {
+    if (!d.imageUrls) {
+      const up = await api.uploads.listingImages(d.photos.map(p => p.file));
+      d.imageUrls = api.asList(up, "images").map(i => ({ url: i.url }));
+    }
+    const cost = (type, amount) => ({ type, amount_ngn: Number(amount) });
+    const items = [cost("annual_rent", d.costs.rent)];
+    if (!d.none.service && +d.costs.service > 0) items.push(cost("service_charge", d.costs.service));
+    if (!d.none.caution && +d.costs.caution > 0) items.push(cost("caution_fee", d.costs.caution));
+    if (+d.costs.legal > 0) items.push(cost("legal_fee", d.costs.legal));
+
+    const created = await api.listings.create({
+      title: d.title.trim(), property_type: d.type, neighbourhood_id: d.hood.trim(),
+      address_text: d.address.trim(), cost_items: items, images: d.imageUrls
+    });
+    const id = api.idOf(created && created.listing || created);
+    if (id) mine.add(id);
+
+    let warn = "";
+    if (id) {
+      try {
+        await api.slots.create(id, d.slots.filter(s => s.on).map(s => ({ day: s.day, start_time: s.start, end_time: s.end })));
+      } catch (e) { warn = ` Viewing slots were not saved: ${e.message}`; }
+    }
+    state.notice = `“${d.title.trim()}” was submitted for admin review.${warn}`; say(state.notice);
+    state.draft = { ...d, title: "", type: "", hood: "", address: "", photos: [], imageUrls: null, video: null,
+      costs: { rent: "", service: "", caution: "", legal: "0" }, none: { service: false, caution: false } };
+    state.busy = false; state.step = 1; state.tab = "draft"; state.loaded = false; go("#/dashboard");
+  } catch (e) { state.busy = false; state.errors = { publish: e.message }; render(); }
+}
+
+async function markLet(id) {
+  const p = state.props.find(p => String(p.id) === String(id)); if (!p) return;
+  state.busy = true; render();
+  try { await api.listings.setStatus(id, "rented"); p.status = "rented"; state.notice = ""; say(`${p.name} marked as let`); }
+  catch (e) { state.errors = { dash: e.message }; }
+  state.busy = false; render();
+}
+
+async function answerRequest(id, accept) {
+  const r = state.requests.find(r => String(r.id) === String(id)); if (!r) return;
+  try { await api.bookings.update(id, accept ? "confirmed" : "declined"); r.status = accept ? "accepted" : "declined"; say(`Viewing request ${r.status}`); }
+  catch (e) { state.errors = { dash: e.message }; }
+  render();
+}
+
 /* ---------- Events ---------- */
 document.addEventListener("click", ev => {
-  const t = ev.target.closest("button"); if (!t) return;
+  const t = ev.target.closest("button"); if (!t || t.disabled) return;
   const d = state.draft, ds = t.dataset;
-
-  if (t.id === "kycNext") { state.step = 1; go("#/listing"); }
+  if (t.id === "kycNext") submitKyc();
   else if (t.id === "next1") { state.errors = validateStep1(); if (Object.keys(state.errors).length) return render(); state.step = 2; render(); window.scrollTo(0, 0); }
   else if (t.id === "next2") { state.errors = validateStep2(); if (Object.keys(state.errors).length) return render(); state.step = 3; render(); window.scrollTo(0, 0); }
   else if (t.id === "back") { state.step--; state.errors = {}; render(); }
-  else if (t.id === "publish") {
-    if (!d.slots.some(s => s.on)) { state.errors = { slots: "Choose at least one viewing slot." }; return render(); }
-    state.props.unshift({ id: Date.now(), name: d.title.trim(), hood: d.hood.trim(), total: total(), status: "live" });
-    state.notice = `“${d.title.trim()}” is now live.`; say(state.notice);
-    state.draft = { ...d, title: "", hood: "", photos: [], costs: { rent: "", service: "", caution: "", legal: "0" }, none: { service: false, caution: false } };
-    state.step = 1; state.tab = "live"; go("#/dashboard");
-  }
-  else if (ds.rm !== undefined) { d.photos.splice(+ds.rm, 1); render(); }
-  else if (ds.acc) { setReq(+ds.acc, "accepted"); }
-  else if (ds.dec) { setReq(+ds.dec, "declined"); }
+  else if (t.id === "publish") publish();
+  else if (ds.rm !== undefined) { URL.revokeObjectURL(d.photos[+ds.rm].url); d.photos.splice(+ds.rm, 1); d.imageUrls = null; render(); }
+  else if (ds.acc) answerRequest(ds.acc, true);
+  else if (ds.dec) answerRequest(ds.dec, false);
   else if (ds.tab) { state.tab = ds.tab; render(); }
-  else if (ds.let) { const p = state.props.find(p => p.id === +ds.let); p.status = "let"; say(`${p.name} marked as let`); render(); }
+  else if (ds.let) markLet(ds.let);
 });
-
-function setReq(id, status) {
-  state.requests.find(r => r.id === id).status = status;
-  say(`Viewing request ${status}`); render();
-}
 
 document.addEventListener("input", ev => {
   const t = ev.target, d = state.draft;
   if (t.id === "title") d.title = t.value;
   else if (t.id === "hood") d.hood = t.value;
+  else if (t.id === "address") d.address = t.value;
   else if (t.dataset.cost) { d.costs[t.dataset.cost] = t.value; $("#total").textContent = naira(total()); }
 });
 
 document.addEventListener("change", ev => {
   const t = ev.target, d = state.draft;
-  if (t.dataset.kyc && t.files[0]) { state.kyc[t.dataset.kyc].name = t.files[0].name; render(); }
+  if (t.dataset.kyc && t.files[0]) { state.kyc[t.dataset.kyc] = t.files[0]; state.errors = {}; render(); }
+  else if (t.id === "type") d.type = t.value;
   else if (t.id === "photos") {
-    [...t.files].slice(0, MAX_PHOTOS - d.photos.length).forEach(f => d.photos.push({ name: f.name, url: URL.createObjectURL(f) }));
+    const problems = [];
+    [...t.files].forEach(f => {
+      if (d.photos.length >= MAX_PHOTOS) { problems.push(`Only ${MAX_PHOTOS} photos are allowed.`); return; }
+      if (!PHOTO_TYPES.includes(f.type)) { problems.push(`${f.name}: only JPEG and PNG are allowed.`); return; }
+      if (f.size > MAX_BYTES) { problems.push(`${f.name}: larger than 5MB.`); return; }
+      d.photos.push({ file: f, url: URL.createObjectURL(f) });
+    });
+    d.imageUrls = null; state.errors = problems.length ? { photos: [...new Set(problems)].join(" ") } : {};
     render();
   }
-  else if (t.id === "video" && t.files[0]) {
-    d.video = { name: `${t.files[0].name} (${(t.files[0].size / 1048576).toFixed(1)}MB)` }; render();
-  }
+  else if (t.id === "video" && t.files[0]) { d.video = t.files[0]; render(); }
   else if (t.dataset.none) { d.none[t.dataset.none] = t.checked; render(); }
   else if (t.dataset.slot) { d.slots[+t.dataset.slot].on = t.checked; render(); }
 });
 
-/* Countdown: updates the text in place; flips to EXPIRED at zero */
+/* Countdown for requests that carry an expiry: updates text in place, flips to EXPIRED at zero */
 setInterval(() => {
   let expired = false;
   state.requests.forEach(r => {
-    if (r.status !== "pending") return;
+    if (r.status !== "pending" || r.secs == null) return;
     r.secs = Math.max(0, r.secs - 1);
     const el = document.querySelector(`[data-timer="${r.id}"]`);
     if (el) el.textContent = hms(r.secs);
     if (r.secs === 0) { r.status = "expired"; expired = true; }
   });
-  if (expired && (location.hash === "#/dashboard")) render();
+  if (expired && location.hash === "#/dashboard") render();
 }, 1000);
 
-if (!location.hash) location.hash = "#/kyc"; else render();
+if (!location.hash) location.hash = "#/kyc";
+else if (location.hash === "#/dashboard") loadDashboard();
+else render();

@@ -9,27 +9,41 @@
 </head>
 <body>
 <div class="wrap">
-  <a class="out" href="../index.html">← Back to login</a>
+  <div class="topline">
+    <a class="out" href="../index.html">← Back to login</a>
+    <button class="out signout hidden" id="signout" type="button">Lock admin</button>
+  </div>
   <h1>Admin Moderation &amp; Trust Queue</h1>
   <p class="sub">Verify landlord ownership documents, past tenant receipts and investigate false listing flags</p>
 
-  <div class="views" role="tablist" aria-label="Admin view">
-    <button role="tab" aria-selected="true" data-view="queue">Trust queue</button>
-    <button role="tab" aria-selected="false" data-view="metrics">Metrics</button>
-  </div>
-
-  <!-- QUEUE -->
-  <section id="queue">
-    <div class="tabs" role="tablist" aria-label="Queue sections" id="tabs"></div>
-    <div id="panel" role="tabpanel"></div>
+  <!-- ACCESS KEY GATE -->
+  <section id="gate" class="gate hidden">
+    <h2>Admin access</h2>
+    <p class="note">Enter the admin key to open the moderation queue. It is kept only until you close this tab.</p>
+    <label for="adminKey">Admin key</label>
+    <input type="password" id="adminKey" autocomplete="off">
+    <p class="gate-err" id="gateErr" role="alert"></p>
+    <button class="btn btn-green" id="gateGo" type="button">Open queue</button>
   </section>
 
-  <!-- METRICS -->
-  <section id="metrics" class="hidden"></section>
+  <div id="app" class="hidden">
+    <div class="views" role="tablist" aria-label="Admin view">
+      <button role="tab" aria-selected="true" data-view="queue">Trust queue</button>
+      <button role="tab" aria-selected="false" data-view="metrics">Metrics</button>
+    </div>
+
+    <section id="queue">
+      <div class="tabs" role="tablist" aria-label="Queue sections" id="tabs"></div>
+      <div id="panel" role="tabpanel"></div>
+    </section>
+    <section id="metrics" class="hidden"></section>
+  </div>
 
   <div class="live" aria-live="polite" id="live"></div>
 </div>
 
+<script src="../shared/config.js"></script>
+<script src="../shared/api.js"></script>
 <script src="js/admin.js"></script>
 </body>
 </html>

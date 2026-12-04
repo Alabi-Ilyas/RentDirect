@@ -121,3 +121,23 @@ button,.tab,.doc,.btn,.metric,.result,.case,select,.views button{
 .result{animation:rise .25s ease both}
 @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+
+/* ---------- Backend states ---------- */
+.topline{display:flex;justify-content:space-between;align-items:center}
+.signout{background:none;border:0;cursor:pointer;font-family:inherit}
+.gate{max-width:380px;margin:36px 0}
+.gate h2{font-size:20px;margin-bottom:6px}
+.gate label{display:block;font-weight:600;font-size:14px;margin:18px 0 6px}
+.gate input{width:100%;padding:11px 10px;border:1px solid var(--grey);border-radius:8px;font:500 14px Inter}
+.gate input:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(46,131,89,.2)}
+.gate-err{color:var(--red-text);font-size:13px;min-height:20px;margin:8px 0 10px}
+.gate .btn{width:100%}
+.note{color:var(--muted);font-size:14px;line-height:1.4}
+.empty-note{padding:18px 4px}
+.err{color:var(--red-text);font-size:14px;margin:8px 0}
+.item{margin-bottom:34px;padding-bottom:26px;border-bottom:1px solid var(--grey)}
+.item:last-child{border-bottom:0}
+.item .who{font-weight:700;font-size:16px;margin-bottom:12px}
+.doclink{color:#0b2f45;font-weight:600;font-size:14px}
+.doclink.off{color:#4a5b68;font-weight:500}
+.btn[disabled]{opacity:.6;cursor:progress;box-shadow:none}
