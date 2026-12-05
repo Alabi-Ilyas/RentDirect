@@ -1,0 +1,382 @@
+From ec46a7cc488376bd8b8173a4b74aeed2cd90827a Mon Sep 17 00:00:00 2001
+From: Alabi Ilyas <ilyasalabi05@gmail.com>
+Date: Wed, 2 Dec 2026 13:01:25 +0000
+Subject: [PATCH] Organise project into tenant/, landlord/ and admin/ folders
+
+---
+ README.md                               | 14 ++++++++++++++
+ style.css => css/style.css              |  0
+ index.html                              |  6 +++---
+ script.js => js/script.js               |  2 +-
+ compare.html => tenant/compare.html     |  6 +++---
+ compare.css => tenant/css/compare.css   |  0
+ forms.css => tenant/css/forms.css       |  0
+ inspect.css => tenant/css/inspect.css   |  0
+ listings.css => tenant/css/listings.css |  0
+ property.css => tenant/css/property.css |  0
+ slots.css => tenant/css/slots.css       |  0
+ inspect.html => tenant/inspect.html     |  6 +++---
+ compare.js => tenant/js/compare.js      |  0
+ data.js => tenant/js/data.js            |  0
+ inspect.js => tenant/js/inspect.js      |  0
+ listings.js => tenant/js/listings.js    |  0
+ property.js => tenant/js/property.js    |  0
+ rate.js => tenant/js/rate.js            |  0
+ slots.js => tenant/js/slots.js          |  0
+ verify.js => tenant/js/verify.js        |  0
+ listings.html => tenant/listings.html   | 10 +++++-----
+ property.html => tenant/property.html   |  6 +++---
+ rate.html => tenant/rate.html           |  6 +++---
+ slots.html => tenant/slots.html         |  6 +++---
+ verify.html => tenant/verify.html       |  8 ++++----
+ 25 files changed, 42 insertions(+), 28 deletions(-)
+ create mode 100644 README.md
+ rename style.css => css/style.css (100%)
+ rename script.js => js/script.js (99%)
+ rename compare.html => tenant/compare.html (90%)
+ rename compare.css => tenant/css/compare.css (100%)
+ rename forms.css => tenant/css/forms.css (100%)
+ rename inspect.css => tenant/css/inspect.css (100%)
+ rename listings.css => tenant/css/listings.css (100%)
+ rename property.css => tenant/css/property.css (100%)
+ rename slots.css => tenant/css/slots.css (100%)
+ rename inspect.html => tenant/inspect.html (94%)
+ rename compare.js => tenant/js/compare.js (100%)
+ rename data.js => tenant/js/data.js (100%)
+ rename inspect.js => tenant/js/inspect.js (100%)
+ rename listings.js => tenant/js/listings.js (100%)
+ rename property.js => tenant/js/property.js (100%)
+ rename rate.js => tenant/js/rate.js (100%)
+ rename slots.js => tenant/js/slots.js (100%)
+ rename verify.js => tenant/js/verify.js (100%)
+ rename listings.html => tenant/listings.html (96%)
+ rename property.html => tenant/property.html (97%)
+ rename rate.html => tenant/rate.html (92%)
+ rename slots.html => tenant/slots.html (94%)
+ rename verify.html => tenant/verify.html (91%)
+
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000..5bb2eff
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,14 @@
++# RentDirect
++
++Plain HTML, CSS and JavaScript. Open `index.html` (login) to start.
++
++```
++index.html          login (choose tenant or landlord)
++css/  js/           login page styles and script
++tenant/             tenant screens (listings, property, compare, inspect, slots, verify, rate)
++  css/  js/         one stylesheet and script per page, plus data.js
++landlord/           landlord screens (KYC, listing wizard, dashboard)
++admin/              admin trust queue and metrics
++```
++
++Each folder keeps its own `css/` and `js/`, so a teammate can work in one folder without touching the others.
+diff --git a/style.css b/css/style.css
+similarity index 100%
+rename from style.css
+rename to css/style.css
+diff --git a/index.html b/index.html
+index 0a8f71a..ae97d02 100644
+--- a/index.html
++++ b/index.html
+@@ -7,7 +7,7 @@
+   <link rel="preconnect" href="https://fonts.googleapis.com" />
+   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+-  <link rel="stylesheet" href="style.css" />
++  <link rel="stylesheet" href="css/style.css" />
+ </head>
+ <body>
+   <main class="screen">
+@@ -59,7 +59,7 @@
+ 
+       <p class="footer-note">
+         Past tenant wanting to leave a review?
+-        <a href="verify.html" id="verifyLink">Verify Past Tenancy</a>
++        <a href="tenant/verify.html" id="verifyLink">Verify Past Tenancy</a>
+       </p>
+     </form>
+   </main>
+@@ -89,6 +89,6 @@
+     </div>
+   </div>
+ 
+-  <script src="script.js"></script>
++  <script src="js/script.js"></script>
+ </body>
+ </html>
+diff --git a/script.js b/js/script.js
+similarity index 99%
+rename from script.js
+rename to js/script.js
+index bf53ec7..924c379 100644
+--- a/script.js
++++ b/js/script.js
+@@ -199,7 +199,7 @@ otpForm.addEventListener("submit", (event) => {
+     closeOtpModal();
+     window.location.href = selectedRole === "landlord"
+       ? "landlord/index.html#/dashboard"
+-      : `listings.html?role=${selectedRole}`;
++      : `tenant/listings.html?role=${selectedRole}`;
+   }, 1000);
+ });
+ 
+diff --git a/compare.html b/tenant/compare.html
+similarity index 90%
+rename from compare.html
+rename to tenant/compare.html
+index 3467ee6..beb1224 100644
+--- a/compare.html
++++ b/tenant/compare.html
+@@ -7,7 +7,7 @@
+   <link rel="preconnect" href="https://fonts.googleapis.com" />
+   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+-  <link rel="stylesheet" href="compare.css" />
++  <link rel="stylesheet" href="css/compare.css" />
+ </head>
+ <body>
+   <main class="page">
+@@ -30,7 +30,7 @@
+     </p>
+   </main>
+ 
+-  <script src="data.js"></script>
+-  <script src="compare.js"></script>
++  <script src="js/data.js"></script>
++  <script src="js/compare.js"></script>
+ </body>
+ </html>
+diff --git a/compare.css b/tenant/css/compare.css
+similarity index 100%
+rename from compare.css
+rename to tenant/css/compare.css
+diff --git a/forms.css b/tenant/css/forms.css
+similarity index 100%
+rename from forms.css
+rename to tenant/css/forms.css
+diff --git a/inspect.css b/tenant/css/inspect.css
+similarity index 100%
+rename from inspect.css
+rename to tenant/css/inspect.css
+diff --git a/listings.css b/tenant/css/listings.css
+similarity index 100%
+rename from listings.css
+rename to tenant/css/listings.css
+diff --git a/property.css b/tenant/css/property.css
+similarity index 100%
+rename from property.css
+rename to tenant/css/property.css
+diff --git a/slots.css b/tenant/css/slots.css
+similarity index 100%
+rename from slots.css
+rename to tenant/css/slots.css
+diff --git a/inspect.html b/tenant/inspect.html
+similarity index 94%
+rename from inspect.html
+rename to tenant/inspect.html
+index d296577..b56a4a4 100644
+--- a/inspect.html
++++ b/tenant/inspect.html
+@@ -7,7 +7,7 @@
+   <link rel="preconnect" href="https://fonts.googleapis.com" />
+   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+-  <link rel="stylesheet" href="inspect.css" />
++  <link rel="stylesheet" href="css/inspect.css" />
+ </head>
+ <body>
+   <main class="page">
+@@ -52,7 +52,7 @@
+ 
+   <div class="toast" id="toast" role="status" hidden></div>
+ 
+-  <script src="data.js"></script>
+-  <script src="inspect.js"></script>
++  <script src="js/data.js"></script>
++  <script src="js/inspect.js"></script>
+ </body>
+ </html>
+diff --git a/compare.js b/tenant/js/compare.js
+similarity index 100%
+rename from compare.js
+rename to tenant/js/compare.js
+diff --git a/data.js b/tenant/js/data.js
+similarity index 100%
+rename from data.js
+rename to tenant/js/data.js
+diff --git a/inspect.js b/tenant/js/inspect.js
+similarity index 100%
+rename from inspect.js
+rename to tenant/js/inspect.js
+diff --git a/listings.js b/tenant/js/listings.js
+similarity index 100%
+rename from listings.js
+rename to tenant/js/listings.js
+diff --git a/property.js b/tenant/js/property.js
+similarity index 100%
+rename from property.js
+rename to tenant/js/property.js
+diff --git a/rate.js b/tenant/js/rate.js
+similarity index 100%
+rename from rate.js
+rename to tenant/js/rate.js
+diff --git a/slots.js b/tenant/js/slots.js
+similarity index 100%
+rename from slots.js
+rename to tenant/js/slots.js
+diff --git a/verify.js b/tenant/js/verify.js
+similarity index 100%
+rename from verify.js
+rename to tenant/js/verify.js
+diff --git a/listings.html b/tenant/listings.html
+similarity index 96%
+rename from listings.html
+rename to tenant/listings.html
+index 92f24ad..7338b10 100644
+--- a/listings.html
++++ b/tenant/listings.html
+@@ -7,14 +7,14 @@
+   <link rel="preconnect" href="https://fonts.googleapis.com" />
+   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+-  <link rel="stylesheet" href="listings.css" />
++  <link rel="stylesheet" href="css/listings.css" />
+ </head>
+ <body>
+   <main class="page">
+ 
+     <div class="topbar">
+-      <a href="index.html" class="brand">Zero Agent Wahala</a>
+-      <a href="index.html" class="signout">Sign out</a>
++      <a href="../index.html" class="brand">Zero Agent Wahala</a>
++      <a href="../index.html" class="signout">Sign out</a>
+     </div>
+ 
+     <!-- Search -->
+@@ -141,7 +141,7 @@
+ 
+   <div class="toast" id="toast" role="status" hidden></div>
+ 
+-  <script src="data.js"></script>
+-  <script src="listings.js"></script>
++  <script src="js/data.js"></script>
++  <script src="js/listings.js"></script>
+ </body>
+ </html>
+diff --git a/property.html b/tenant/property.html
+similarity index 97%
+rename from property.html
+rename to tenant/property.html
+index e743afc..24fe2b0 100644
+--- a/property.html
++++ b/tenant/property.html
+@@ -7,7 +7,7 @@
+   <link rel="preconnect" href="https://fonts.googleapis.com" />
+   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+-  <link rel="stylesheet" href="property.css" />
++  <link rel="stylesheet" href="css/property.css" />
+ </head>
+ <body>
+   <main class="page">
+@@ -95,7 +95,7 @@
+ 
+   <div class="toast" id="toast" role="status" hidden></div>
+ 
+-  <script src="data.js"></script>
+-  <script src="property.js"></script>
++  <script src="js/data.js"></script>
++  <script src="js/property.js"></script>
+ </body>
+ </html>
+diff --git a/rate.html b/tenant/rate.html
+similarity index 92%
+rename from rate.html
+rename to tenant/rate.html
+index bc2dcb0..5b1203a 100644
+--- a/rate.html
++++ b/tenant/rate.html
+@@ -7,7 +7,7 @@
+   <link rel="preconnect" href="https://fonts.googleapis.com" />
+   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+-  <link rel="stylesheet" href="forms.css" />
++  <link rel="stylesheet" href="css/forms.css" />
+ </head>
+ <body>
+   <main class="page">
+@@ -33,7 +33,7 @@
+ 
+   <div class="toast" id="toast" role="status" hidden></div>
+ 
+-  <script src="data.js"></script>
+-  <script src="rate.js"></script>
++  <script src="js/data.js"></script>
++  <script src="js/rate.js"></script>
+ </body>
+ </html>
+diff --git a/slots.html b/tenant/slots.html
+similarity index 94%
+rename from slots.html
+rename to tenant/slots.html
+index c99096a..a7ad94e 100644
+--- a/slots.html
++++ b/tenant/slots.html
+@@ -7,7 +7,7 @@
+   <link rel="preconnect" href="https://fonts.googleapis.com" />
+   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+-  <link rel="stylesheet" href="slots.css" />
++  <link rel="stylesheet" href="css/slots.css" />
+ </head>
+ <body>
+   <main class="page">
+@@ -42,7 +42,7 @@
+ 
+   <div class="toast" id="toast" role="status" hidden></div>
+ 
+-  <script src="data.js"></script>
+-  <script src="slots.js"></script>
++  <script src="js/data.js"></script>
++  <script src="js/slots.js"></script>
+ </body>
+ </html>
+diff --git a/verify.html b/tenant/verify.html
+similarity index 91%
+rename from verify.html
+rename to tenant/verify.html
+index 4d7266a..e8cdeb5 100644
+--- a/verify.html
++++ b/tenant/verify.html
+@@ -7,11 +7,11 @@
+   <link rel="preconnect" href="https://fonts.googleapis.com" />
+   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+-  <link rel="stylesheet" href="forms.css" />
++  <link rel="stylesheet" href="css/forms.css" />
+ </head>
+ <body>
+   <main class="page">
+-    <a href="index.html" class="back">
++    <a href="../index.html" class="back">
+       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="12" x2="5" y2="12" /><polyline points="12 19 5 12 12 5" /></svg>
+       Back to Sign In
+     </a>
+@@ -37,7 +37,7 @@
+     </form>
+   </main>
+ 
+-  <script src="data.js"></script>
+-  <script src="verify.js"></script>
++  <script src="js/data.js"></script>
++  <script src="js/verify.js"></script>
+ </body>
+ </html>
+-- 
+2.43.0
+

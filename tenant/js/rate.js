@@ -7,19 +7,20 @@ const backLink = document.getElementById("backLink");
 const toast = document.getElementById("toast");
 
 /* ---------- Which property ---------- */
-const idParam = Number(new URLSearchParams(window.location.search).get("id"));
-const property = listings.find((l) => l.id === idParam) || listings[0];
-backLink.href = `verify.html?id=${property.id}`;
-document.title = `Rate – ${property.title}`;
+const query = new URLSearchParams(window.location.search);
+const idParam = query.get("id") || "";
+document.getElementById("tenancyId").value = query.get("tenancy_id") || "";
+backLink.href = `verify.html?id=${encodeURIComponent(idParam)}`;
+document.title = "Submit a verified tenant review";
 
 /* ---------- Criteria ---------- */
 const criteria = [
-  { key: "condition", label: "1. Property Condition", start: 5 },
-  { key: "landlord", label: "2. Landlord Responsiveness & Fairness", start: 5 },
-  { key: "water", label: "3. Water Supply Reliability", start: 4 },
-  { key: "power", label: "4. Power Supply (NEPA / Band)", start: 4 },
-  { key: "security", label: "5. Neighborhood Security", start: 5 },
-  { key: "flood", label: "6. Flooding Safety (Completely Dry)", start: 5 }
+  { key: "property_condition", label: "1. Property Condition", start: 3 },
+  { key: "landlord_responsiveness", label: "2. Landlord Responsiveness & Fairness", start: 3 },
+  { key: "water_supply", label: "3. Water Supply Reliability", start: 3 },
+  { key: "power_supply", label: "4. Power Supply (NEPA / Band)", start: 3 },
+  { key: "security", label: "5. Neighborhood Security", start: 3 },
+  { key: "flood_safety", label: "6. Flooding Safety (Completely Dry)", start: 3 }
 ];
 
 slidersEl.innerHTML = criteria
@@ -52,19 +53,23 @@ function showToast(message) {
   toastTimer = setTimeout(() => (toast.hidden = true), 3500);
 }
 
-rateForm.addEventListener("submit", (event) => {
+rateForm.addEventListener("submit", async (event) => {
   event.preventDefault();
 
   const scores = {};
   slidersEl.querySelectorAll("input[type=range]").forEach((i) => (scores[i.name] = Number(i.value)));
+  const tenancyId = document.getElementById("tenancyId").value.trim();
+  if (!idParam || !tenancyId) { showToast("Enter the listing and approved tenancy ID before submitting."); return; }
 
   submitBtn.disabled = true;
-  submitBtn.textContent = "Submitting...";
-
-  // Replace with a real API call that saves the review (held until proof is verified).
-  setTimeout(() => {
-    console.log("Verified review", { propertyId: property.id, scores, comment: comment.value.trim() });
-    showToast("Review submitted. It goes public after your proof is verified.");
-    setTimeout(() => (window.location.href = "listings.html"), 2200);
-  }, 900);
+  submitBtn.textContent = "Submitting…";
+  try {
+    await RD_API.reviews.create({ tenancy_id: tenancyId, listing_id: idParam, ratings: scores, comment: comment.value.trim() });
+    showToast("Review submitted for moderation.");
+    submitBtn.textContent = "Review Submitted";
+  } catch (error) {
+    showToast(error.status === 401 || error.status === 403 ? "Sign in with a connected reviewer account before submitting." : `Review was not submitted: ${error.message}`);
+    submitBtn.disabled = false;
+    submitBtn.textContent = "Submit Verified Review";
+  }
 });

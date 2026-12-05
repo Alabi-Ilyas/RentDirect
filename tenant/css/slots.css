@@ -77,6 +77,21 @@ h1 {
   padding: 0 16px;
 }
 
+.tenant-note {
+  display: block;
+  width: calc(100% - 32px);
+  margin: 0 16px;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.form-message { margin: 14px 16px 0; color: var(--green-700); font-size: 12px; }
+.form-message.error { color: #b42318; }
+
 /* ---------- Slots ---------- */
 .slots {
   display: flex;

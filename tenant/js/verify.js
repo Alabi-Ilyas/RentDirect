@@ -15,12 +15,26 @@ const methods = [
 
 let selectedMethod = null;
 
-/* ---------- Buildings ---------- */
-const idParam = Number(new URLSearchParams(window.location.search).get("id"));
-building.innerHTML = listings
-  .map((l) => `<option value="${l.id}">${l.title} - ${l.area}</option>`)
-  .join("");
-if (listings.some((l) => l.id === idParam)) building.value = idParam;
+/* ---------- Active listings ---------- */
+const idParam = new URLSearchParams(window.location.search).get("id");
+const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+async function loadBuildings() {
+  building.innerHTML = '<option value="">Loading active listings…</option>';
+  try {
+    const response = await RD_API.listings.search({ page: 1 });
+    const rows = RD_API.asList(response, "listings", "items");
+    building.innerHTML = '<option value="">Choose a property</option>' + rows.map(l => {
+      const id = l.listing_id || l.id || l._id;
+      const hood = (l.neighbourhood && (l.neighbourhood.name || l.neighbourhood)) || l.neighbourhood_name || l.neighbourhood_id || "";
+      return id ? `<option value="${escapeHtml(id)}">${escapeHtml(l.title || "Rental listing")} — ${escapeHtml(hood)}</option>` : "";
+    }).join("");
+    if (idParam) building.value = idParam;
+  } catch (error) {
+    building.innerHTML = '<option value="">Listings could not be loaded</option>';
+    showError(`Could not load active listings: ${error.message}`);
+  }
+}
 
 /* ---------- Methods ---------- */
 function renderMethods() {
@@ -72,9 +86,8 @@ verifyForm.addEventListener("submit", (event) => {
     return;
   }
 
-  // Replace with a real upload: send the file and chosen method to your backend.
-  console.log("Tenancy proof", { propertyId: building.value, method: method.key });
-  window.location.href = `rate.html?id=${building.value}`;
+  showError("The API docs list POST /tenancies/verify but do not specify its proof-file upload format or fields. Nothing was submitted. Please request that contract from the backend team.");
 });
 
 renderMethods();
+loadBuildings();

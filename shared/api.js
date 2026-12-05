@@ -119,14 +119,18 @@
     reports: { create: body => request("/reports", { method: "POST", json: body }) },
 
     admin: {
-      verifications: () => request("/admin/verifications", { admin: true }),
-      reviewVerification: (id, status, reason) =>
-        request(`/admin/verifications/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: reason ? { status, reason } : { status } }),
-      setListingStatus: (id, status) =>
-        request(`/admin/listings/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { status } }),
-      reports: () => request("/admin/reports", { admin: true }),
-      updateReport: (id, status) =>
-        request(`/admin/reports/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { status } }),
+      verifications: () => request("/admin/verifications", { admin: true, query: { status: "pending" } }),
+      reviewVerification: (id, action) =>
+        request(`/admin/verifications/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { action } }),
+      setListingAction: (id, action) =>
+        request(`/admin/listings/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { action } }),
+      reports: () => request("/admin/reports", { admin: true, query: { status: "open" } }),
+      updateReport: (id, action) =>
+        request(`/admin/reports/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { action } }),
+      moderateTenancy: (id, action) =>
+        request(`/tenancies/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { action } }),
+      moderateReview: (id, action) =>
+        request(`/reviews/${encodeURIComponent(id)}/moderation`, { method: "PATCH", admin: true, json: { action } }),
       analytics: () => request("/admin/analytics", { admin: true })
     }
   };

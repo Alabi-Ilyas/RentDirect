@@ -2,7 +2,7 @@
 window.RD_CONFIG = {
   API_BASE: "https://rent-direct-backend.onrender.com/v1",
   FILE_BASE: "https://rent-direct-backend.onrender.com",   // photos come back as /uploads/... paths
-  TIMEOUT_MS: 45000,                                        // Render free tier can take ~30s to wake up
+  TIMEOUT_MS: 90000,                                        // Render may take about a minute to wake up
 
   // Values accepted by POST /listings -> property_type. CONFIRM with the backend team.
   PROPERTY_TYPES: [
@@ -12,11 +12,11 @@ window.RD_CONFIG = {
     ["3_bed", "3-bedroom flat"]
   ],
 
-  // Endpoints the backend has NOT provided yet. Set a path (e.g. "/landlords/me/bookings")
+  // List endpoints the backend has NOT provided yet. Set a path (e.g. "/landlords/me/bookings")
   // and the matching screen starts using it. While null, that screen shows an explanatory note.
   ENDPOINTS: {
     landlordBookings: null,   // list of viewing requests for the logged-in landlord
-    adminReviews: null        // queue of reviews waiting for approval ("Review Proof" tab)
+    adminReviews: null        // GET queue endpoint; PATCH moderation routes are available
   },
   FEATURES: {
     videoUpload: false        // no walkthrough-video endpoint yet

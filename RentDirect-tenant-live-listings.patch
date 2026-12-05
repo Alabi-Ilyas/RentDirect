@@ -1,0 +1,461 @@
+diff --git a/tenant/css/listings.css b/tenant/css/listings.css
+index 91902d1..c3c726a 100644
+--- a/tenant/css/listings.css
++++ b/tenant/css/listings.css
+@@ -270,6 +270,14 @@ button {
+   background-position: center;
+ }
+ 
++.card-photo {
++  position: absolute;
++  inset: 0;
++  width: 100%;
++  height: 100%;
++  object-fit: cover;
++}
++
+ .badge {
+   position: absolute;
+   top: 8px;
+@@ -545,6 +553,20 @@ button {
+   padding: 40px 0;
+ }
+ 
++.load-more {
++  display: block;
++  margin: 18px auto 0;
++  padding: 11px 18px;
++  border: 1px solid var(--green-700);
++  border-radius: 8px;
++  background: #fff;
++  color: var(--green-700);
++  font: inherit;
++  font-weight: 700;
++}
++
++.load-more:disabled { opacity: .65; cursor: wait; }
++
+ [hidden] {
+   display: none !important;
+ }
+diff --git a/tenant/js/listings.js b/tenant/js/listings.js
+index a069075..6878607 100644
+--- a/tenant/js/listings.js
++++ b/tenant/js/listings.js
+@@ -22,6 +22,48 @@ const openBtn = document.getElementById("openBtn");
+ let currentView = "list";
+ let selectedId = null;
+ let toastTimer = null;
++let allListings = [];
++let page = 0;
++let hasMore = false;
++let loading = false;
++const PAGE_SIZE = 20;
++
++const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
++const field = (o, ...keys) => { for (const key of keys) if (o && o[key] != null && o[key] !== "") return o[key]; };
++
++function normalizeListing(raw) {
++  const l = raw && (raw.listing || raw) || {};
++  const costs = Array.isArray(l.cost_items) ? l.cost_items : [];
++  const amount = (...types) => costs.filter(c => types.includes(String(c.type || "").toLowerCase()))
++    .reduce((sum, c) => sum + (Number(c.amount_ngn) || 0), 0);
++  const areaValue = field(l, "neighbourhood_name") || (l.neighbourhood && field(l.neighbourhood, "name")) || l.neighbourhood || l.neighbourhood_id || "Neighbourhood unavailable";
++  const cover = field(l, "cover_image_url") || (Array.isArray(l.images) && l.images[0] && l.images[0].url) || "";
++  let image = "";
++  if (cover) {
++    try { const u = new URL(RD_API.fileUrl(cover)); if (["http:", "https:"].includes(u.protocol)) image = u.href; } catch { /* ignore invalid image URLs */ }
++  }
++  const rent = Number(field(l, "annual_rent_ngn")) || amount("annual_rent", "rent");
++  const total = Number(field(l, "total_move_in_cost_ngn", "total_initial_package_ngn", "total_move_in_ngn")) || amount("annual_rent", "rent", "service_charge", "caution_fee", "legal_fee", "agreement_fee");
++  const amenities = l.amenities || {};
++  const tags = [];
++  if (amenities.prepaid_meter) tags.push("Prepaid meter");
++  if (amenities.water) tags.push("Running water");
++  if (amenities.security) tags.push("Security");
++  if (amenities.parking) tags.push("Parking");
++  return {
++    id: String(field(l, "listing_id", "id", "_id") || ""),
++    title: field(l, "title") || "Rental listing",
++    area: typeof areaValue === "string" ? areaValue : "Neighbourhood unavailable",
++    totalMoveIn: total,
++    baseRent: rent,
++    legalFee: amount("legal_fee", "agreement_fee"),
++    tags,
++    image,
++    verified: Boolean(l.landlord_verified || l.verified_landlord),
++    liked: false,
++    pin: l.map_pin && Number.isFinite(Number(l.map_pin.x)) && Number.isFinite(Number(l.map_pin.y)) ? l.map_pin : null
++  };
++}
+ 
+ /* ---------- Helpers ---------- */
+ 
+@@ -43,11 +85,8 @@ function updateSliderFill() {
+ function getFiltered() {
+   const query = searchInput.value.trim().toLowerCase();
+   const max = Number(budgetRange.value);
+-  return listings.filter(
+-    (l) =>
+-      l.totalMoveIn <= max &&
+-      (l.area.toLowerCase().includes(query) || l.title.toLowerCase().includes(query))
+-  );
++  return allListings.filter(l => l.totalMoveIn <= max &&
++    (l.area.toLowerCase().includes(query) || l.title.toLowerCase().includes(query)));
+ }
+ 
+ /* ---------- Icons ---------- */
+@@ -63,30 +102,27 @@ const mapPinIcon =
+ 
+ /* ---------- Render ---------- */
+ function cardHTML(l) {
+-  const media = l.image ? ` style="background-image:url('${l.image}')"` : "";
++  const media = l.image ? `<img class="card-photo" src="${escapeHtml(l.image)}" alt="Photo of ${escapeHtml(l.title)}" loading="lazy">` : "";
++  const tags = l.tags.length ? l.tags.map(tag => `<span class="tag">${escapeHtml(tag)}</span>`).join("") : `<span class="tag">Cost details available</span>`;
+   return `
+-    <article class="card" data-id="${l.id}">
+-      <div class="card-media"${media}>
+-        <span class="badge">${shieldIcon} Direct Landlord</span>
++    <article class="card" data-id="${escapeHtml(l.id)}">
++      <div class="card-media">${media}
++        <span class="badge">${l.verified ? shieldIcon + " Verified Landlord" : "Landlord Listing"}</span>
+         <button type="button" class="heart ${l.liked ? "liked" : ""}" data-action="like"
+-                aria-pressed="${l.liked}" aria-label="Save ${l.title}">${heartIcon}</button>
++                aria-pressed="${l.liked}" aria-label="Save ${escapeHtml(l.title)}">${heartIcon}</button>
+       </div>
+ 
+       <div class="card-body">
+         <div>
+-          <h2 class="card-title">${l.title}</h2>
+-          <p class="location">${pinIcon}<span>${l.area}</span></p>
+-          <div class="tags">
+-            <span class="tag">Dry/No Flood: ${l.flood.toFixed(1)}/5</span>
+-            <span class="tag">Power: ${l.power.toFixed(1)}/5</span>
+-          </div>
++          <h2 class="card-title">${escapeHtml(l.title)}</h2>
++          <p class="location">${pinIcon}<span>${escapeHtml(l.area)}</span></p>
++          <div class="tags">${tags}</div>
+         </div>
+ 
+         <div class="price">
+           <small>Total Move-In</small>
+           <strong class="total">${naira(l.totalMoveIn)}</strong>
+-          <small>Base: ${naira(l.baseRent)}/yr</small>
+-          <span class="legal">Legal Fee: ${naira(l.legalFee)}</span>
++          <small>Annual rent: ${naira(l.baseRent)}/yr</small>
+         </div>
+       </div>
+ 
+@@ -95,25 +131,26 @@ function cardHTML(l) {
+ }
+ 
+ function renderMap(items) {
+-  if (!items.some((l) => l.id === selectedId)) {
+-    selectedId = items.length ? items[0].id : null;
+-  }
++  const mappable = items.filter(l => l.pin);
++  const notice = document.getElementById("mapNotice");
++  if (notice) notice.textContent = items.length && !mappable.length ? "Map coordinates are not available for these listings yet." : "";
++  if (!mappable.some(l => l.id === selectedId)) selectedId = mappable.length ? mappable[0].id : null;
+ 
+   mapCanvas.querySelectorAll(".pin").forEach((p) => p.remove());
+   mapCanvas.insertAdjacentHTML(
+     "beforeend",
+-    items
++    mappable
+       .map(
+         (l) => `
+       <button type="button" class="pin ${l.id === selectedId ? "selected" : ""}"
+-              style="left:${l.pin.x}%;top:${l.pin.y}%" data-id="${l.id}" aria-label="${l.title}">
++              style="left:${Number(l.pin.x)}%;top:${Number(l.pin.y)}%" data-id="${escapeHtml(l.id)}" aria-label="${escapeHtml(l.title)}">
+         <span class="pin-price">${naira(l.totalMoveIn)}</span>${mapPinIcon}
+       </button>`
+       )
+       .join("")
+   );
+ 
+-  const current = items.find((l) => l.id === selectedId);
++  const current = mappable.find((l) => l.id === selectedId);
+   selectedPin.hidden = !current;
+   if (current) {
+     selectedLabel.textContent = `Selected Pin • ${current.area}`;
+@@ -123,7 +160,7 @@ function renderMap(items) {
+ }
+ 
+ function updateCompare() {
+-  const count = listings.filter((l) => l.liked).length;
++  const count = allListings.filter(l => l.liked).length;
+   compareLabel.textContent = `Compare (${count})`;
+ }
+ 
+@@ -136,6 +173,8 @@ function render() {
+   listView.hidden = currentView !== "list";
+   mapView.hidden = currentView !== "map";
+   updateCompare();
++  const more = document.getElementById("loadMore");
++  if (more) { more.hidden = !hasMore; more.disabled = loading; more.textContent = loading ? "Loading…" : "Load more listings"; }
+ }
+ 
+ /* ---------- Events ---------- */
+@@ -162,37 +201,38 @@ listView.addEventListener("click", (event) => {
+   const btn = event.target.closest("[data-action]");
+   if (!btn) return;
+ 
+-  const id = Number(btn.closest(".card").dataset.id);
+-  const listing = listings.find((l) => l.id === id);
++  const id = btn.closest(".card").dataset.id;
++  const listing = allListings.find(l => l.id === id);
++  if (!listing) return;
+ 
+   if (btn.dataset.action === "like") {
+     listing.liked = !listing.liked;
+     btn.classList.toggle("liked", listing.liked);
+     btn.setAttribute("aria-pressed", listing.liked);
+-    saveLikedIds(listings.filter((l) => l.liked).map((l) => l.id));
++    saveLikedIds(allListings.filter(l => l.liked).map(l => l.id));
+     updateCompare();
+   }
+ 
+   if (btn.dataset.action === "inspect") {
+-    window.location.href = `property.html?id=${id}`;
++    window.location.href = `property.html?id=${encodeURIComponent(id)}`;
+   }
+ });
+ 
+ mapCanvas.addEventListener("click", (event) => {
+   const pin = event.target.closest(".pin");
+   if (!pin) return;
+-  selectedId = Number(pin.dataset.id);
++  selectedId = pin.dataset.id;
+   renderMap(getFiltered());
+ });
+ 
+ openBtn.addEventListener("click", () => {
+-  const listing = listings.find((l) => l.id === selectedId);
++  const listing = allListings.find(l => l.id === selectedId);
+   if (!listing) return;
+-  window.location.href = `property.html?id=${listing.id}`;
++  window.location.href = `property.html?id=${encodeURIComponent(listing.id)}`;
+ });
+ 
+ compareBtn.addEventListener("click", () => {
+-  const picked = listings.filter((l) => l.liked);
++  const picked = allListings.filter(l => l.liked);
+   if (picked.length < 2) {
+     showToast("Save at least 2 houses (tap the heart) to compare.");
+     return;
+@@ -201,11 +241,35 @@ compareBtn.addEventListener("click", () => {
+   window.location.href = `compare.html?ids=${picked.map((l) => l.id).join(",")}`;
+ });
+ 
+-/* ---------- Init ---------- */
+-const savedLikes = loadLikedIds();
+-if (savedLikes) {
+-  listings.forEach((l) => (l.liked = savedLikes.includes(l.id)));
++/* ---------- Load active listings from the public API ---------- */
++async function loadListings(nextPage = 1) {
++  if (loading) return;
++  loading = true;
++  const empty = document.getElementById("emptyState");
++  const more = document.getElementById("loadMore");
++  if (empty && allListings.length === 0) { empty.textContent = "Loading available homes…"; empty.hidden = false; }
++  if (more) more.disabled = true;
++  try {
++    const response = await RD_API.listings.search({ page: nextPage });
++    const rows = RD_API.asList(response, "listings", "items").map(normalizeListing).filter(l => l.id);
++    const savedLikes = (loadLikedIds() || []).map(String);
++    rows.forEach(l => { l.liked = savedLikes.includes(l.id); });
++    allListings = nextPage === 1 ? rows : allListings.concat(rows);
++    page = nextPage;
++    hasMore = rows.length === PAGE_SIZE;
++    if (empty) { empty.textContent = rows.length || allListings.length ? "No homes match your search and budget." : "No active listings are available yet."; empty.hidden = allListings.length > 0; }
++    render();
++  } catch (error) {
++    if (empty) { empty.textContent = `Could not load listings: ${error.message}`; empty.hidden = false; }
++    if (more) more.hidden = true;
++  } finally {
++    loading = false;
++    render();
++  }
+ }
+ 
++const loadMore = document.getElementById("loadMore");
++if (loadMore) loadMore.addEventListener("click", () => loadListings(page + 1));
+ updateSliderFill();
+ render();
++loadListings();
+diff --git a/tenant/js/property.js b/tenant/js/property.js
+index 074ff12..421555b 100644
+--- a/tenant/js/property.js
++++ b/tenant/js/property.js
+@@ -1,11 +1,10 @@
+-/* ---------- Which property ---------- */
+-const idParam = Number(new URLSearchParams(window.location.search).get("id"));
+-const property = listings.find((l) => l.id === idParam) || listings[0];
+-
+-/* ---------- Elements ---------- */
+ const $ = (id) => document.getElementById(id);
+ const toast = $("toast");
+ let toastTimer = null;
++const idParam = new URLSearchParams(window.location.search).get("id");
++const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
++const first = (o, ...keys) => { for (const k of keys) if (o && o[k] != null && o[k] !== "") return o[k]; };
++const labelForCost = type => ({ annual_rent: "Annual Base Rent", rent: "Annual Base Rent", service_charge: "Service Charge", caution_fee: "Refundable Caution Deposit", legal_fee: "Legal / Agreement Fee", agreement_fee: "Legal / Agreement Fee" }[String(type || "").toLowerCase()] || String(type || "Other fee").replace(/_/g, " "));
+ 
+ function showToast(message) {
+   toast.textContent = message;
+@@ -14,56 +13,61 @@ function showToast(message) {
+   toastTimer = setTimeout(() => (toast.hidden = true), 3000);
+ }
+ 
+-/* ---------- Fill the page ---------- */
+-document.title = `${property.title} – Zero Agent Wahala`;
+-$("videoTitle").textContent = `Unedited Walkthrough Video (${property.video})`;
+-$("ownerName").textContent = property.landlord;
+-$("propTitle").textContent = property.title;
+-$("propAddress").textContent = property.address;
+-$("scoresTitle").textContent = `Verified past tenant scores (${property.tenantCount})`;
+-
+-const costRows = [
+-  ["Annual Base Rent", property.baseRent],
+-  ["Service Charge (Annual)", property.service],
+-  ["Refundable Caution Deposit", property.caution]
+-];
+-
+-$("costList").innerHTML =
+-  costRows.map(([label, amount]) => `<div><dt>${label}</dt><dd>${naira(amount)}</dd></div>`).join("") +
+-  `<div class="legal"><dt>Legal / Agency Fee</dt><dd>${naira(property.legalFee)} (Direct Landlord)</dd></div>`;
++async function loadProperty() {
++  if (!idParam) { $("propTitle").textContent = "No listing was selected."; $("costTotal").textContent = "—"; return; }
++  try {
++    const response = await RD_API.listings.get(idParam);
++    const p = response && (response.listing || response);
++    if (!p || !(p.listing_id || p.id || p._id)) throw new Error("The listing could not be found.");
+ 
+-const total = property.baseRent + property.service + property.caution + property.legalFee;
+-$("costTotal").textContent = naira(total);
++    const hood = first(p, "neighbourhood_name") || (p.neighbourhood && first(p.neighbourhood, "name")) || p.neighbourhood || p.neighbourhood_id || "Neighbourhood unavailable";
++    const title = first(p, "title") || "Rental listing";
++    const costs = Array.isArray(p.cost_items) ? p.cost_items : [];
++    const costTotal = costs.reduce((sum, item) => sum + (Number(item.amount_ngn) || 0), 0);
++    const total = Number(first(p, "total_move_in_cost_ngn", "total_initial_package_ngn", "total_move_in_ngn")) || costTotal;
+ 
+-const tileDefs = [
+-  ["condition", "🛠️", "Condition"],
+-  ["landlord", "🤝", "Landlord"],
+-  ["water", "💧", "Water"],
+-  ["power", "⚡", "Power"],
+-  ["security", "🛡️", "Security"],
+-  ["flood", "☔", "Dry/Flood"]
+-];
++    document.title = `${title} – Zero Agent Wahala`;
++    $("ownerName").textContent = first(p, "landlord_name", "owner_name") || (p.landlord && first(p.landlord, "full_name", "name")) || (p.landlord_verified ? "Verified landlord" : "Landlord");
++    $("propTitle").textContent = title;
++    $("propAddress").textContent = first(p, "address_text", "address") || (typeof hood === "string" ? hood : "Neighbourhood unavailable");
++    $("costList").innerHTML = costs.length
++      ? costs.map(item => `<div><dt>${esc(labelForCost(item.type))}</dt><dd>${naira(item.amount_ngn)}</dd></div>`).join("")
++      : "<div><dt>Move-in cost details</dt><dd>Not provided</dd></div>";
++    $("costTotal").textContent = naira(total);
+ 
+-$("tiles").innerHTML = tileDefs
+-  .map(
+-    ([key, icon, name]) =>
+-      `<div class="tile"><span aria-hidden="true">${icon}</span><span class="name">${name}</span><span class="val">${property.scores[key].toFixed(1)}/5</span></div>`
+-  )
+-  .join("");
++    const scores = p.scores || p.ratings;
++    const review = p.latest_review || p.review;
++    if (scores || review) {
++      $("scoresTitle").textContent = scores ? "Tenant ratings" : "Tenant review";
++      $(".verified-badge").hidden = !p.reviews_verified;
++      const scoreNames = { condition: "Condition", landlord: "Landlord", water: "Water", power: "Power", security: "Security", flood: "Flood safety" };
++      $("tiles").innerHTML = scores ? Object.entries(scoreNames).filter(([key]) => scores[key] != null)
++        .map(([key, name]) => `<div class="tile"><span class="name">${name}</span><span class="val">${Number(scores[key]).toFixed(1)}/5</span></div>`).join("") : "";
++      $("reviewName").textContent = review ? first(review, "reviewer_name", "name") || "Verified tenant" : "";
++      $("reviewText").textContent = review ? first(review, "text", "body", "comment") || "" : "";
++      $("reviewReply").textContent = review ? first(review, "landlord_response", "response") || "No landlord response" : "";
++    } else {
++      $(".scores").hidden = true;
++    }
+ 
+-$("reviewName").textContent = `${property.review.name} (${property.review.period})`;
+-$("reviewText").textContent = `"${property.review.text}"`;
+-$("reviewReply").textContent = property.review.reply;
++    const video = first(p, "video_url", "walkthrough_video_url");
++    if (video) $("videoTitle").textContent = "View property walkthrough";
++    else $("videoCard").hidden = true;
+ 
+-/* ---------- Booking ---------- */
+-$("bookBtn").addEventListener("click", () => {
+-  window.location.href = `slots.html?id=${property.id}`;
+-});
++    $("bookBtn").addEventListener("click", () => { window.location.href = `slots.html?id=${encodeURIComponent(idParam)}`; });
++    $("videoCard").addEventListener("click", () => showToast("Walkthrough video playback is not connected yet."));
++  } catch (error) {
++    $("propTitle").textContent = "Could not load this listing";
++    $("propAddress").textContent = error.message;
++    $("costList").replaceChildren();
++    $("costTotal").textContent = "—";
++    $(".scores").hidden = true;
++    $("videoCard").hidden = true;
++    $("bookBtn").disabled = true;
++  }
++}
+ 
+-$("videoCard").addEventListener("click", () => {
+-  // Replace with a real video player.
+-  showToast("Walkthrough video player goes here.");
+-});
++loadProperty();
+ 
+ /* ---------- Report panel ---------- */
+ const reportPanel = $("reportPanel");
+@@ -80,8 +84,7 @@ $("reportClose").addEventListener("click", () => {
+ $("reportForm").addEventListener("submit", (event) => {
+   event.preventDefault();
+   const reason = new FormData(event.target).get("reason");
+-  // Replace with a real API call that records the fraud report.
+-  console.log("Fraud report", { propertyId: property.id, reason });
++  console.log("Fraud report", { propertyId: idParam, reason });
+   reportPanel.hidden = true;
+   showToast("Report received. Our team will review this listing.");
+ });
+diff --git a/tenant/listings.html b/tenant/listings.html
+index 7338b10..db42db9 100644
+--- a/tenant/listings.html
++++ b/tenant/listings.html
+@@ -125,6 +125,7 @@
+           <path d="M262 -10C250 40 300 70 322 100C346 134 300 170 262 220" fill="none" stroke="#8fd3d8" stroke-width="46" stroke-linecap="round" />
+         </svg>
+       </div>
++      <p class="empty" id="mapNotice" role="status"></p>
+ 
+       <div class="selected-pin" id="selectedPin" hidden>
+         <div>
+@@ -137,10 +138,13 @@
+     </section>
+ 
+     <p class="empty" id="emptyState" hidden>No houses match your search and budget.</p>
++    <button type="button" class="load-more" id="loadMore" hidden>Load more listings</button>
+   </main>
+ 
+   <div class="toast" id="toast" role="status" hidden></div>
+ 
++  <script src="../shared/config.js"></script>
++  <script src="../shared/api.js"></script>
+   <script src="js/data.js"></script>
+   <script src="js/listings.js"></script>
+ </body>
+diff --git a/tenant/property.html b/tenant/property.html
+index 24fe2b0..6ecfa76 100644
+--- a/tenant/property.html
++++ b/tenant/property.html
+@@ -95,6 +95,8 @@
+ 
+   <div class="toast" id="toast" role="status" hidden></div>
+ 
++  <script src="../shared/config.js"></script>
++  <script src="../shared/api.js"></script>
+   <script src="js/data.js"></script>
+   <script src="js/property.js"></script>
+ </body>

@@ -4,70 +4,96 @@ const slotList = document.getElementById("slotList");
 const confirmBtn = document.getElementById("confirmBtn");
 const lockedPanel = document.getElementById("lockedPanel");
 const lockedSlot = document.getElementById("lockedSlot");
-const simBtn = document.getElementById("simBtn");
 const backLink = document.getElementById("backLink");
 
-/* ---------- Which property ---------- */
-const idParam = Number(new URLSearchParams(window.location.search).get("id"));
-const property = listings.find((l) => l.id === idParam) || listings[0];
-
-landlordName.textContent = property.landlord;
-backLink.href = `property.html?id=${property.id}`;
-document.title = `Viewing Slot – ${property.title}`;
-
-/* ---------- State ---------- */
-// A saved slot means the request was already confirmed and locked.
-const savedSlot = loadSlot(property.id);
-let locked = property.slots.includes(savedSlot);
-let selectedSlot = locked ? savedSlot : property.slots[0];
+const idParam = new URLSearchParams(window.location.search).get("id");
+const slotsMessage = document.getElementById("slotsMessage");
+const tenantNote = document.getElementById("tenantNote");
+let propertyTitle = "Property";
+let slots = [];
+let selectedSlotId = null;
+let busy = false;
+let locked = false;
+const esc = value => String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const first = (o, ...keys) => { for (const k of keys) if (o && o[k] != null && o[k] !== "") return o[k]; };
+backLink.href = `property.html?id=${encodeURIComponent(idParam || "")}`;
 
 /* ---------- Render ---------- */
 const clockIcon =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
 
 function render() {
-  slotList.innerHTML = property.slots
-    .map((slot) => {
-      const isSelected = slot === selectedSlot;
+  slotList.innerHTML = slots
+    .map(slot => {
+      const isSelected = slot.id === selectedSlotId;
       return `
         <button type="button" class="slot ${isSelected ? "selected" : ""}"
-                role="radio" aria-checked="${isSelected}" data-slot="${slot}" ${locked ? "disabled" : ""}>
+                role="radio" aria-checked="${isSelected}" data-slot="${esc(slot.id)}" ${locked || busy || !slot.id ? "disabled" : ""}>
           ${clockIcon}
-          <span class="slot-time">${slot}</span>
-          <span class="slot-state">${isSelected ? "Selected" : "Open"}</span>
+          <span class="slot-time">${esc(slot.label)}</span>
+          <span class="slot-state">${isSelected ? "Selected" : "Available"}</span>
         </button>`;
     })
     .join("");
 
-  confirmBtn.hidden = locked;
+  confirmBtn.hidden = locked || !slots.length;
+  confirmBtn.disabled = busy || !selectedSlotId;
+  confirmBtn.textContent = busy ? "Sending request…" : "Confirm Viewing Request";
   lockedPanel.hidden = !locked;
-  lockedSlot.textContent = selectedSlot;
+  lockedSlot.textContent = slots.find(s => s.id === selectedSlotId)?.label || "your selected time";
+}
+
+function showMessage(message, isError = false) {
+  slotsMessage.textContent = message;
+  slotsMessage.hidden = !message;
+  slotsMessage.classList.toggle("error", isError);
 }
 
 /* ---------- Events ---------- */
 slotList.addEventListener("click", (event) => {
   const btn = event.target.closest(".slot");
-  if (!btn || locked) return;
-  selectedSlot = btn.dataset.slot;
+  if (!btn || locked || busy) return;
+  selectedSlotId = btn.dataset.slot;
   render();
 });
 
-confirmBtn.addEventListener("click", () => {
-  confirmBtn.disabled = true;
-  confirmBtn.textContent = "Sending request...";
-
-  // Replace this timeout with a real API call that books the slot.
-  setTimeout(() => {
-    console.log("Viewing requested", { propertyId: property.id, slot: selectedSlot });
-    saveSlot(property.id, selectedSlot);
+confirmBtn.addEventListener("click", async () => {
+  if (!idParam || !selectedSlotId || busy) return;
+  busy = true; showMessage(""); render();
+  try {
+    await RD_API.bookings.create({ listing_id: idParam, slot_id: selectedSlotId, tenant_note: tenantNote.value.trim() });
     locked = true;
+    showMessage("Viewing request sent. It is waiting for landlord confirmation.");
+  } catch (error) {
+    const message = error.status === 401 || error.status === 403
+      ? "Sign in with a connected tenant account before booking a viewing."
+      : error.message;
+    showMessage(message, true);
+  } finally { busy = false; render(); }
+});
+
+async function loadSlots() {
+  if (!idParam) { showMessage("No listing was selected.", true); return; }
+  slotList.textContent = "Loading available viewing times…";
+  try {
+    const [listingResponse, slotResponse] = await Promise.all([RD_API.listings.get(idParam), RD_API.slots.list(idParam)]);
+    const listing = listingResponse && (listingResponse.listing || listingResponse);
+    propertyTitle = first(listing, "title") || propertyTitle;
+    landlordName.textContent = first(listing, "landlord_name", "owner_name") || (listing && listing.landlord && first(listing.landlord, "name", "full_name")) || "the landlord";
+    document.title = `Viewing Slot – ${propertyTitle}`;
+    const rows = RD_API.asList(slotResponse, "slots", "items");
+    slots = rows.map(raw => ({
+      id: String(first(raw, "slot_id", "id", "_id") || ""),
+      label: first(raw, "slot_label", "label", "scheduled_at", "starts_at") || [raw.day, raw.start_time, raw.end_time].filter(Boolean).join(" · ")
+    })).filter(slot => slot.label);
+    if (!slots.length) showMessage("No available viewing times were returned for this listing.");
+    else if (slots.some(slot => !slot.id)) showMessage("The slot response does not include slot IDs, which the booking endpoint requires.", true);
+    selectedSlotId = slots.find(slot => slot.id)?.id || null;
     render();
-  }, 900);
-});
+  } catch (error) {
+    slotList.replaceChildren();
+    showMessage(`Could not load viewing times: ${error.message}`, true);
+  }
+}
 
-simBtn.addEventListener("click", () => {
-  window.location.href = `inspect.html?id=${property.id}`;
-});
-
-/* ---------- Init ---------- */
-render();
+loadSlots();

@@ -125,6 +125,7 @@
           <path d="M262 -10C250 40 300 70 322 100C346 134 300 170 262 220" fill="none" stroke="#8fd3d8" stroke-width="46" stroke-linecap="round" />
         </svg>
       </div>
+      <p class="empty" id="mapNotice" role="status"></p>
 
       <div class="selected-pin" id="selectedPin" hidden>
         <div>
@@ -137,10 +138,13 @@
     </section>
 
     <p class="empty" id="emptyState" hidden>No houses match your search and budget.</p>
+    <button type="button" class="load-more" id="loadMore" hidden>Load more listings</button>
   </main>
 
   <div class="toast" id="toast" role="status" hidden></div>
 
+  <script src="../shared/config.js"></script>
+  <script src="../shared/api.js"></script>
   <script src="js/data.js"></script>
   <script src="js/listings.js"></script>
 </body>

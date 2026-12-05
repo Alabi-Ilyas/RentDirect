@@ -270,6 +270,14 @@ button {
   background-position: center;
 }
 
+.card-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .badge {
   position: absolute;
   top: 8px;
@@ -544,6 +552,20 @@ button {
   font-size: 14px;
   padding: 40px 0;
 }
+
+.load-more {
+  display: block;
+  margin: 18px auto 0;
+  padding: 11px 18px;
+  border: 1px solid var(--green-700);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--green-700);
+  font: inherit;
+  font-weight: 700;
+}
+
+.load-more:disabled { opacity: .65; cursor: wait; }
 
 [hidden] {
   display: none !important;

@@ -1,0 +1,193 @@
+diff --git a/admin/js/admin.js b/admin/js/admin.js
+index 483dfb8..4c60c95 100644
+--- a/admin/js/admin.js
++++ b/admin/js/admin.js
+@@ -7,12 +7,6 @@ const state = {
+   rejecting: null, busyId: null, done: {}, rowErr: {},
+   metrics: null, metricsErr: "", metricsLoading: false
+ };
+-const REJECT_REASONS = [
+-  "Name on Utility Bill does not match Government ID",
+-  "Government ID is expired or unreadable",
+-  "Ownership document is not for this property"
+-];
+-
+ const $ = (s, r = document) => r.querySelector(s);
+ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+ const tick = '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22l9 10L34 6"/></svg>';
+@@ -56,12 +50,18 @@ async function loadQueues() {
+   if (failed) state.error = failed.reason.message;
+ 
+   const path = C.ENDPOINTS.adminReviews;
+-  if (!path) state.reviewsNote = "The review-moderation endpoint isn’t available on the server yet, so there is nothing to approve here.";
++  if (!path) state.reviewsNote = "No review-proof queue endpoint has been configured. The approve and reject routes need queue items with their tenancy/review IDs.";
+   else {
+     try {
+-      state.reviews = api.asList(await api.request(path, { admin: true }), "reviews").map(x => ({
+-        id: api.idOf(x), reviewer: first(x, "reviewer_name") || "Reviewer", property: first(x, "listing_title") || "", text: first(x, "text", "body", "comment") || ""
+-      }));
++      state.reviews = api.asList(await api.request(path, { admin: true }), "reviews", "tenancies").map(x => {
++        const tenancyId = first(x, "tenancy_id") || (x.tenancy && api.idOf(x.tenancy));
++        const reviewId = first(x, "review_id") || (x.review && api.idOf(x.review));
++        return {
++          id: api.idOf(x) || tenancyId || reviewId, tenancyId, reviewId,
++          reviewer: first(x, "reviewer_name") || (x.tenant && first(x.tenant, "name", "full_name")) || "Reviewer",
++          property: first(x, "listing_title") || (x.listing && x.listing.title) || "", text: first(x, "text", "body", "comment") || (x.review && first(x.review, "text", "body", "comment")) || ""
++        };
++      });
+     } catch (e) { state.reviewsNote = e.message; }
+   }
+   state.loading = false; render();
+@@ -102,9 +102,7 @@ function kycView(k) {
+       <button class="btn btn-green" data-approve="${esc(k.id)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? "Saving…" : "Approve Landlord KYC"}</button>
+     </div>
+     ${rejecting ? `<div class="reject-panel">
+-      <label for="reason">Select Rejection Reason:</label>
+-      <select id="reason"><option value="">Choose a reason</option>${REJECT_REASONS.map(r => `<option>${r}</option>`).join("")}</select>
+-      <p class="err" id="err"></p><button class="btn" data-confirm="${esc(k.id)}" ${busy ? "disabled" : ""}>Confirm Rejection</button></div>` : ""}`;
++      <p>Reject this landlord verification?</p><button class="btn" data-confirm="${esc(k.id)}" ${busy ? "disabled" : ""}>Confirm Rejection</button></div>` : ""}`;
+   const m = k.match != null && k.match !== "" ? `${String(k.match).replace(/%$/, "")}% Match` : "";
+   return `<article class="item">
+     <p class="who">${esc(k.name)}</p>
+@@ -123,8 +121,9 @@ function flagView(f) {
+     <h2>Flagged Listing: “${esc(f.title)}” (Reported by ${esc(f.count)} ${Number(f.count) === 1 ? "Tenant" : "Tenants"})</h2>
+     <p class="reason">Reason: “${esc(f.reason)}”</p>
+     ${state.rowErr[f.id] ? `<p class="err">${esc(state.rowErr[f.id])}</p>` : ""}
+-    ${d ? `<div class="result no" style="margin:0"><span>Listing suspended</span></div>`
+-        : `<button class="btn btn-red" data-ban="${esc(f.id)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? "Saving…" : "Suspend Listing &amp; Ban Fraudster"}</button>`}
++    ${d ? `<div class="result no" style="margin:0"><span>${esc(d)}</span></div>`
++        : `<div class="stack"><button class="btn btn-red" data-ban="${esc(f.id)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? "Saving…" : "Suspend Listing"}</button>
++          <button class="btn btn-soft" data-dismiss="${esc(f.id)}" ${busy ? "disabled" : ""}>Dismiss Report</button></div>`}
+   </div>`;
+ }
+ 
+@@ -137,7 +136,8 @@ function render() {
+     const err = state.error ? `<p class="err">${esc(state.error)}</p>` : "";
+     if (state.tab === "kyc") html = err + (state.kyc.length ? state.kyc.map(kycView).join("") : empty("No landlord verifications waiting."));
+     else if (state.tab === "proof") html = state.reviews.length
+-      ? state.reviews.map(r => `<div class="case proof"><h2>Reviewer: ${esc(r.reviewer)} (Property: ${esc(r.property)})</h2><p class="quote">“${esc(r.text)}”</p></div>`).join("")
++      ? state.reviews.map(r => `<div class="case proof"><h2>Reviewer: ${esc(r.reviewer)} (Property: ${esc(r.property)})</h2><p class="quote">“${esc(r.text)}”</p>
++          <div class="stack"><button class="btn btn-green" data-proof="approve" data-id="${esc(r.id)}">Approve</button><button class="btn btn-soft" data-proof="reject" data-id="${esc(r.id)}">Reject</button></div></div>`).join("")
+       : empty(state.reviewsNote || "No reviews waiting.");
+     else html = err + (state.flags.length ? state.flags.map(flagView).join("") : empty("No flagged listings."));
+   }
+@@ -185,15 +185,13 @@ function renderMetrics() {
+ /* ---------- Actions ---------- */
+ async function approve(id) {
+   state.busyId = id; state.rowErr[id] = ""; render();
+-  try { await api.admin.reviewVerification(id, "approved"); state.done[id] = "approved"; say("Landlord KYC approved"); }
++  try { await api.admin.reviewVerification(id, "approve"); state.done[id] = "approved"; say("Landlord KYC approved"); }
+   catch (e) { state.rowErr[id] = e.message; }
+   state.busyId = null; render();
+ }
+ async function confirmReject(id) {
+-  const reason = $("#reason").value;
+-  if (!reason) { $("#err").textContent = "Choose a reason before confirming."; return; }
+   state.busyId = id; state.rowErr[id] = ""; render();
+-  try { await api.admin.reviewVerification(id, "rejected", reason); state.done[id] = "rejected: " + reason; state.rejecting = null; say("Landlord KYC rejected"); }
++  try { await api.admin.reviewVerification(id, "reject"); state.done[id] = "rejected"; state.rejecting = null; say("Landlord KYC rejected"); }
+   catch (e) { state.rowErr[id] = e.message; }
+   state.busyId = null; render();
+ }
+@@ -201,9 +199,27 @@ async function ban(id) {
+   const f = state.flags.find(x => x.id === id); if (!f) return;
+   state.busyId = id; state.rowErr[id] = ""; render();
+   try {
+-    if (f.listingId) await api.admin.setListingStatus(f.listingId, "suspended");
+-    await api.admin.updateReport(id, "resolved");
+-    state.done[id] = "suspended"; say("Listing suspended");
++    await api.admin.updateReport(id, "suspend_listing");
++    state.done[id] = "Listing suspended"; say("Report action saved; listing suspended");
++  } catch (e) { state.rowErr[id] = e.message; }
++  state.busyId = null; render();
++}
++
++async function dismissReport(id) {
++  state.busyId = id; state.rowErr[id] = ""; render();
++  try { await api.admin.updateReport(id, "dismiss"); state.done[id] = "Report dismissed"; say("Report dismissed"); }
++  catch (e) { state.rowErr[id] = e.message; }
++  state.busyId = null; render();
++}
++
++async function moderateProof(id, action) {
++  const item = state.reviews.find(r => String(r.id) === String(id)); if (!item) return;
++  state.busyId = id; state.rowErr[id] = ""; render();
++  try {
++    if (item.tenancyId) await api.admin.moderateTenancy(item.tenancyId, action);
++    if (item.reviewId) await api.admin.moderateReview(item.reviewId, action);
++    if (!item.tenancyId && !item.reviewId) throw new Error("This queue item has no tenancy or review ID to moderate.");
++    state.done[id] = action; state.reviews = state.reviews.filter(r => String(r.id) !== String(id)); say(`Proof ${action === "approve" ? "approved" : "rejected"}`);
+   } catch (e) { state.rowErr[id] = e.message; }
+   state.busyId = null; render();
+ }
+@@ -222,9 +238,11 @@ document.addEventListener("click", ev => {
+   }
+   else if (ds.tab) { state.tab = ds.tab; render(); }
+   else if (ds.approve) approve(ds.approve);
+-  else if (ds.reject) { state.rejecting = state.rejecting === ds.reject ? null : ds.reject; render(); if (state.rejecting) $("#reason").focus(); }
++  else if (ds.reject) { state.rejecting = state.rejecting === ds.reject ? null : ds.reject; render(); }
+   else if (ds.confirm) confirmReject(ds.confirm);
+   else if (ds.ban) ban(ds.ban);
++  else if (ds.dismiss) dismissReport(ds.dismiss);
++  else if (ds.proof) moderateProof(ds.id, ds.proof);
+ });
+ $("#adminKey").addEventListener("keydown", e => { if (e.key === "Enter") tryKey(); });
+ 
+diff --git a/shared/api.js b/shared/api.js
+index 667bc44..da19665 100644
+--- a/shared/api.js
++++ b/shared/api.js
+@@ -119,14 +119,18 @@
+     reports: { create: body => request("/reports", { method: "POST", json: body }) },
+ 
+     admin: {
+-      verifications: () => request("/admin/verifications", { admin: true }),
+-      reviewVerification: (id, status, reason) =>
+-        request(`/admin/verifications/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: reason ? { status, reason } : { status } }),
+-      setListingStatus: (id, status) =>
+-        request(`/admin/listings/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { status } }),
+-      reports: () => request("/admin/reports", { admin: true }),
+-      updateReport: (id, status) =>
+-        request(`/admin/reports/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { status } }),
++      verifications: () => request("/admin/verifications", { admin: true, query: { status: "pending" } }),
++      reviewVerification: (id, action) =>
++        request(`/admin/verifications/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { action } }),
++      setListingAction: (id, action) =>
++        request(`/admin/listings/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { action } }),
++      reports: () => request("/admin/reports", { admin: true, query: { status: "open" } }),
++      updateReport: (id, action) =>
++        request(`/admin/reports/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { action } }),
++      moderateTenancy: (id, action) =>
++        request(`/tenancies/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { action } }),
++      moderateReview: (id, action) =>
++        request(`/reviews/${encodeURIComponent(id)}/moderation`, { method: "PATCH", admin: true, json: { action } }),
+       analytics: () => request("/admin/analytics", { admin: true })
+     }
+   };
+diff --git a/shared/config.js b/shared/config.js
+index fb1d55e..d8ce1a6 100644
+--- a/shared/config.js
++++ b/shared/config.js
+@@ -2,7 +2,7 @@
+ window.RD_CONFIG = {
+   API_BASE: "https://rent-direct-backend.onrender.com/v1",
+   FILE_BASE: "https://rent-direct-backend.onrender.com",   // photos come back as /uploads/... paths
+-  TIMEOUT_MS: 45000,                                        // Render free tier can take ~30s to wake up
++  TIMEOUT_MS: 90000,                                        // Render may take about a minute to wake up
+ 
+   // Values accepted by POST /listings -> property_type. CONFIRM with the backend team.
+   PROPERTY_TYPES: [
+@@ -12,11 +12,11 @@ window.RD_CONFIG = {
+     ["3_bed", "3-bedroom flat"]
+   ],
+ 
+-  // Endpoints the backend has NOT provided yet. Set a path (e.g. "/landlords/me/bookings")
++  // List endpoints the backend has NOT provided yet. Set a path (e.g. "/landlords/me/bookings")
+   // and the matching screen starts using it. While null, that screen shows an explanatory note.
+   ENDPOINTS: {
+     landlordBookings: null,   // list of viewing requests for the logged-in landlord
+-    adminReviews: null        // queue of reviews waiting for approval ("Review Proof" tab)
++    adminReviews: null        // GET queue endpoint; PATCH moderation routes are available
+   },
+   FEATURES: {
+     videoUpload: false        // no walkthrough-video endpoint yet

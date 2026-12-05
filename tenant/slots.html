@@ -28,6 +28,10 @@
     <h2 class="section-label" id="slotsLabel">LANDLORD'S OPEN SLOTS</h2>
     <div class="slots" id="slotList" role="radiogroup" aria-labelledby="slotsLabel"></div>
 
+    <label class="section-label" for="tenantNote">NOTE FOR THE LANDLORD (OPTIONAL)</label>
+    <textarea id="tenantNote" class="tenant-note" rows="3" maxlength="500" placeholder="Add a short note about your viewing request"></textarea>
+    <p class="form-message" id="slotsMessage" role="status" hidden></p>
+
     <button type="button" class="confirm" id="confirmBtn">Confirm Viewing Request</button>
 
     <section class="locked" id="lockedPanel" hidden>
@@ -35,13 +39,15 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><polyline points="8 12.5 11 15.5 16 9" /></svg>
         Viewing Request Sent &amp; Locked!
       </p>
-      <p class="locked-text">Scheduled for <strong id="lockedSlot"></strong>. Automated SMS/Push reminders are queued for <strong>24 hours</strong> and <strong>2 hours</strong> prior.</p>
-      <button type="button" class="confirm" id="simBtn">Simulate Viewing Day → GPS Check-In (T-05)</button>
+      <p class="locked-text">Request sent for <strong id="lockedSlot"></strong>. It is waiting for landlord confirmation.</p>
+      <button type="button" class="confirm" id="simBtn" hidden>Check in</button>
     </section>
   </main>
 
   <div class="toast" id="toast" role="status" hidden></div>
 
+  <script src="../shared/config.js"></script>
+  <script src="../shared/api.js"></script>
   <script src="js/data.js"></script>
   <script src="js/slots.js"></script>
 </body>

@@ -1,4 +1,4 @@
-/* Admin screens. All server calls go through window.RD_API (see ../shared/api.js). */
+
 const C = window.RD_CONFIG, api = window.RD_API;
 
 const state = {
@@ -7,13 +7,6 @@ const state = {
   rejecting: null, busyId: null, done: {}, rowErr: {},
   metrics: null, metricsErr: "", metricsLoading: false
 };
-const REJECT_REASONS = [
-  "Name on Utility Bill does not match Government ID",
-  "Government ID is expired or unreadable",
-  "Ownership document is not for this property"
-];
-
-/* ---------- Helpers ---------- */
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tick = '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22l9 10L34 6"/></svg>';
@@ -23,7 +16,6 @@ const naira = v => { v = Number(v); return !v ? "—" : v >= 1e6 ? "N" + (v / 1e
 const finished = ["approved", "verified", "rejected", "resolved", "dismissed", "closed", "suspended"];
 const pending = x => !finished.includes(String(first(x, "status", "verification_status") || "").toLowerCase());
 
-/* ---------- Normalisers (the response fields are not fully documented yet) ---------- */
 function docOf(item, kind) {
   const direct = kind === "id"
     ? first(item, "gov_id_url", "government_id_url", "gov_id", "id_document_url")
@@ -58,12 +50,18 @@ async function loadQueues() {
   if (failed) state.error = failed.reason.message;
 
   const path = C.ENDPOINTS.adminReviews;
-  if (!path) state.reviewsNote = "The review-moderation endpoint isn’t available on the server yet, so there is nothing to approve here.";
+  if (!path) state.reviewsNote = "No review-proof queue endpoint has been configured. The approve and reject routes need queue items with their tenancy/review IDs.";
   else {
     try {
-      state.reviews = api.asList(await api.request(path, { admin: true }), "reviews").map(x => ({
-        id: api.idOf(x), reviewer: first(x, "reviewer_name") || "Reviewer", property: first(x, "listing_title") || "", text: first(x, "text", "body", "comment") || ""
-      }));
+      state.reviews = api.asList(await api.request(path, { admin: true }), "reviews", "tenancies").map(x => {
+        const tenancyId = first(x, "tenancy_id") || (x.tenancy && api.idOf(x.tenancy));
+        const reviewId = first(x, "review_id") || (x.review && api.idOf(x.review));
+        return {
+          id: api.idOf(x) || tenancyId || reviewId, tenancyId, reviewId,
+          reviewer: first(x, "reviewer_name") || (x.tenant && first(x.tenant, "name", "full_name")) || "Reviewer",
+          property: first(x, "listing_title") || (x.listing && x.listing.title) || "", text: first(x, "text", "body", "comment") || (x.review && first(x.review, "text", "body", "comment")) || ""
+        };
+      });
     } catch (e) { state.reviewsNote = e.message; }
   }
   state.loading = false; render();
@@ -104,9 +102,7 @@ function kycView(k) {
       <button class="btn btn-green" data-approve="${esc(k.id)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? "Saving…" : "Approve Landlord KYC"}</button>
     </div>
     ${rejecting ? `<div class="reject-panel">
-      <label for="reason">Select Rejection Reason:</label>
-      <select id="reason"><option value="">Choose a reason</option>${REJECT_REASONS.map(r => `<option>${r}</option>`).join("")}</select>
-      <p class="err" id="err"></p><button class="btn" data-confirm="${esc(k.id)}" ${busy ? "disabled" : ""}>Confirm Rejection</button></div>` : ""}`;
+      <p>Reject this landlord verification?</p><button class="btn" data-confirm="${esc(k.id)}" ${busy ? "disabled" : ""}>Confirm Rejection</button></div>` : ""}`;
   const m = k.match != null && k.match !== "" ? `${String(k.match).replace(/%$/, "")}% Match` : "";
   return `<article class="item">
     <p class="who">${esc(k.name)}</p>
@@ -125,8 +121,9 @@ function flagView(f) {
     <h2>Flagged Listing: “${esc(f.title)}” (Reported by ${esc(f.count)} ${Number(f.count) === 1 ? "Tenant" : "Tenants"})</h2>
     <p class="reason">Reason: “${esc(f.reason)}”</p>
     ${state.rowErr[f.id] ? `<p class="err">${esc(state.rowErr[f.id])}</p>` : ""}
-    ${d ? `<div class="result no" style="margin:0"><span>Listing suspended</span></div>`
-        : `<button class="btn btn-red" data-ban="${esc(f.id)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? "Saving…" : "Suspend Listing &amp; Ban Fraudster"}</button>`}
+    ${d ? `<div class="result no" style="margin:0"><span>${esc(d)}</span></div>`
+        : `<div class="stack"><button class="btn btn-red" data-ban="${esc(f.id)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? "Saving…" : "Suspend Listing"}</button>
+          <button class="btn btn-soft" data-dismiss="${esc(f.id)}" ${busy ? "disabled" : ""}>Dismiss Report</button></div>`}
   </div>`;
 }
 
@@ -139,7 +136,8 @@ function render() {
     const err = state.error ? `<p class="err">${esc(state.error)}</p>` : "";
     if (state.tab === "kyc") html = err + (state.kyc.length ? state.kyc.map(kycView).join("") : empty("No landlord verifications waiting."));
     else if (state.tab === "proof") html = state.reviews.length
-      ? state.reviews.map(r => `<div class="case proof"><h2>Reviewer: ${esc(r.reviewer)} (Property: ${esc(r.property)})</h2><p class="quote">“${esc(r.text)}”</p></div>`).join("")
+      ? state.reviews.map(r => `<div class="case proof"><h2>Reviewer: ${esc(r.reviewer)} (Property: ${esc(r.property)})</h2><p class="quote">“${esc(r.text)}”</p>
+          <div class="stack"><button class="btn btn-green" data-proof="approve" data-id="${esc(r.id)}">Approve</button><button class="btn btn-soft" data-proof="reject" data-id="${esc(r.id)}">Reject</button></div></div>`).join("")
       : empty(state.reviewsNote || "No reviews waiting.");
     else html = err + (state.flags.length ? state.flags.map(flagView).join("") : empty("No flagged listings."));
   }
@@ -187,15 +185,13 @@ function renderMetrics() {
 /* ---------- Actions ---------- */
 async function approve(id) {
   state.busyId = id; state.rowErr[id] = ""; render();
-  try { await api.admin.reviewVerification(id, "approved"); state.done[id] = "approved"; say("Landlord KYC approved"); }
+  try { await api.admin.reviewVerification(id, "approve"); state.done[id] = "approved"; say("Landlord KYC approved"); }
   catch (e) { state.rowErr[id] = e.message; }
   state.busyId = null; render();
 }
 async function confirmReject(id) {
-  const reason = $("#reason").value;
-  if (!reason) { $("#err").textContent = "Choose a reason before confirming."; return; }
   state.busyId = id; state.rowErr[id] = ""; render();
-  try { await api.admin.reviewVerification(id, "rejected", reason); state.done[id] = "rejected: " + reason; state.rejecting = null; say("Landlord KYC rejected"); }
+  try { await api.admin.reviewVerification(id, "reject"); state.done[id] = "rejected"; state.rejecting = null; say("Landlord KYC rejected"); }
   catch (e) { state.rowErr[id] = e.message; }
   state.busyId = null; render();
 }
@@ -203,9 +199,27 @@ async function ban(id) {
   const f = state.flags.find(x => x.id === id); if (!f) return;
   state.busyId = id; state.rowErr[id] = ""; render();
   try {
-    if (f.listingId) await api.admin.setListingStatus(f.listingId, "suspended");
-    await api.admin.updateReport(id, "resolved");
-    state.done[id] = "suspended"; say("Listing suspended");
+    await api.admin.updateReport(id, "suspend_listing");
+    state.done[id] = "Listing suspended"; say("Report action saved; listing suspended");
+  } catch (e) { state.rowErr[id] = e.message; }
+  state.busyId = null; render();
+}
+
+async function dismissReport(id) {
+  state.busyId = id; state.rowErr[id] = ""; render();
+  try { await api.admin.updateReport(id, "dismiss"); state.done[id] = "Report dismissed"; say("Report dismissed"); }
+  catch (e) { state.rowErr[id] = e.message; }
+  state.busyId = null; render();
+}
+
+async function moderateProof(id, action) {
+  const item = state.reviews.find(r => String(r.id) === String(id)); if (!item) return;
+  state.busyId = id; state.rowErr[id] = ""; render();
+  try {
+    if (item.tenancyId) await api.admin.moderateTenancy(item.tenancyId, action);
+    if (item.reviewId) await api.admin.moderateReview(item.reviewId, action);
+    if (!item.tenancyId && !item.reviewId) throw new Error("This queue item has no tenancy or review ID to moderate.");
+    state.done[id] = action; state.reviews = state.reviews.filter(r => String(r.id) !== String(id)); say(`Proof ${action === "approve" ? "approved" : "rejected"}`);
   } catch (e) { state.rowErr[id] = e.message; }
   state.busyId = null; render();
 }
@@ -224,9 +238,11 @@ document.addEventListener("click", ev => {
   }
   else if (ds.tab) { state.tab = ds.tab; render(); }
   else if (ds.approve) approve(ds.approve);
-  else if (ds.reject) { state.rejecting = state.rejecting === ds.reject ? null : ds.reject; render(); if (state.rejecting) $("#reason").focus(); }
+  else if (ds.reject) { state.rejecting = state.rejecting === ds.reject ? null : ds.reject; render(); }
   else if (ds.confirm) confirmReject(ds.confirm);
   else if (ds.ban) ban(ds.ban);
+  else if (ds.dismiss) dismissReport(ds.dismiss);
+  else if (ds.proof) moderateProof(ds.id, ds.proof);
 });
 $("#adminKey").addEventListener("keydown", e => { if (e.key === "Enter") tryKey(); });
 

@@ -18,10 +18,13 @@
 
     <div class="rate-head">
       <h1>Rate: House, Landlord &amp; Area</h1>
-      <span class="queue-badge">Proof: In Admin Queue</span>
+      <span class="queue-badge">Approved tenancy required</span>
     </div>
 
     <form id="rateForm">
+      <label class="field-label" for="tenancyId">Approved tenancy ID</label>
+      <input class="field" id="tenancyId" name="tenancy_id" required autocomplete="off" />
+      <p class="intro">Enter the tenancy ID provided after the backend approves your proof.</p>
       <div class="sliders" id="sliders"></div>
 
       <label class="sr-only" for="comment">Your review</label>
@@ -33,6 +36,8 @@
 
   <div class="toast" id="toast" role="status" hidden></div>
 
+  <script src="../shared/config.js"></script>
+  <script src="../shared/api.js"></script>
   <script src="js/data.js"></script>
   <script src="js/rate.js"></script>
 </body>

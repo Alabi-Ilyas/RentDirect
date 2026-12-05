@@ -1,0 +1,1118 @@
+From 11195ef95f9747ae1a2f9043e5fd851d19f546f6 Mon Sep 17 00:00:00 2001
+From: Alabi Ilyas <ilyasalabi05@gmail.com>
+Date: Fri, 4 Dec 2026 22:15:44 +0000
+Subject: [PATCH] Connect landlord and admin screens to the backend via
+ shared/api.js
+
+---
+ README.md                 |   6 +
+ admin/css/admin.css       |  20 +++
+ admin/index.html          |  38 +++--
+ admin/js/admin.js         | 336 +++++++++++++++++++++++---------------
+ landlord/css/landlord.css |   9 +
+ landlord/index.html       |   2 +
+ landlord/js/landlord.js   | 277 +++++++++++++++++++++----------
+ shared/api.js             | 134 +++++++++++++++
+ shared/config.js          |  24 +++
+ 9 files changed, 617 insertions(+), 229 deletions(-)
+ create mode 100644 shared/api.js
+ create mode 100644 shared/config.js
+
+diff --git a/README.md b/README.md
+index 5bb2eff..1195c63 100644
+--- a/README.md
++++ b/README.md
+@@ -9,6 +9,12 @@ tenant/             tenant screens (listings, property, compare, inspect, slots,
+   css/  js/         one stylesheet and script per page, plus data.js
+ landlord/           landlord screens (KYC, listing wizard, dashboard)
+ admin/              admin trust queue and metrics
++shared/             config.js (API address and switches) and api.js (the only file that calls fetch)
+ ```
+ 
+ Each folder keeps its own `css/` and `js/`, so a teammate can work in one folder without touching the others.
++
++## Backend
++
++All server calls go through `shared/api.js`. Change the API address, property types and the
++not-yet-available endpoints in `shared/config.js`. Pages never build URLs themselves.
+diff --git a/admin/css/admin.css b/admin/css/admin.css
+index 23b2b39..4f5e4ce 100644
+--- a/admin/css/admin.css
++++ b/admin/css/admin.css
+@@ -121,3 +121,23 @@ button,.tab,.doc,.btn,.metric,.result,.case,select,.views button{
+ .result{animation:rise .25s ease both}
+ @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+ @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
++
++/* ---------- Backend states ---------- */
++.topline{display:flex;justify-content:space-between;align-items:center}
++.signout{background:none;border:0;cursor:pointer;font-family:inherit}
++.gate{max-width:380px;margin:36px 0}
++.gate h2{font-size:20px;margin-bottom:6px}
++.gate label{display:block;font-weight:600;font-size:14px;margin:18px 0 6px}
++.gate input{width:100%;padding:11px 10px;border:1px solid var(--grey);border-radius:8px;font:500 14px Inter}
++.gate input:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(46,131,89,.2)}
++.gate-err{color:var(--red-text);font-size:13px;min-height:20px;margin:8px 0 10px}
++.gate .btn{width:100%}
++.note{color:var(--muted);font-size:14px;line-height:1.4}
++.empty-note{padding:18px 4px}
++.err{color:var(--red-text);font-size:14px;margin:8px 0}
++.item{margin-bottom:34px;padding-bottom:26px;border-bottom:1px solid var(--grey)}
++.item:last-child{border-bottom:0}
++.item .who{font-weight:700;font-size:16px;margin-bottom:12px}
++.doclink{color:#0b2f45;font-weight:600;font-size:14px}
++.doclink.off{color:#4a5b68;font-weight:500}
++.btn[disabled]{opacity:.6;cursor:progress;box-shadow:none}
+diff --git a/admin/index.html b/admin/index.html
+index 6cfa456..3ab1bda 100644
+--- a/admin/index.html
++++ b/admin/index.html
+@@ -9,27 +9,41 @@
+ </head>
+ <body>
+ <div class="wrap">
+-  <a class="out" href="../index.html">← Back to login</a>
++  <div class="topline">
++    <a class="out" href="../index.html">← Back to login</a>
++    <button class="out signout hidden" id="signout" type="button">Lock admin</button>
++  </div>
+   <h1>Admin Moderation &amp; Trust Queue</h1>
+   <p class="sub">Verify landlord ownership documents, past tenant receipts and investigate false listing flags</p>
+ 
+-  <div class="views" role="tablist" aria-label="Admin view">
+-    <button role="tab" aria-selected="true" data-view="queue">Trust queue</button>
+-    <button role="tab" aria-selected="false" data-view="metrics">Metrics</button>
+-  </div>
+-
+-  <!-- QUEUE -->
+-  <section id="queue">
+-    <div class="tabs" role="tablist" aria-label="Queue sections" id="tabs"></div>
+-    <div id="panel" role="tabpanel"></div>
++  <!-- ACCESS KEY GATE -->
++  <section id="gate" class="gate hidden">
++    <h2>Admin access</h2>
++    <p class="note">Enter the admin key to open the moderation queue. It is kept only until you close this tab.</p>
++    <label for="adminKey">Admin key</label>
++    <input type="password" id="adminKey" autocomplete="off">
++    <p class="gate-err" id="gateErr" role="alert"></p>
++    <button class="btn btn-green" id="gateGo" type="button">Open queue</button>
+   </section>
+ 
+-  <!-- METRICS -->
+-  <section id="metrics" class="hidden"></section>
++  <div id="app" class="hidden">
++    <div class="views" role="tablist" aria-label="Admin view">
++      <button role="tab" aria-selected="true" data-view="queue">Trust queue</button>
++      <button role="tab" aria-selected="false" data-view="metrics">Metrics</button>
++    </div>
++
++    <section id="queue">
++      <div class="tabs" role="tablist" aria-label="Queue sections" id="tabs"></div>
++      <div id="panel" role="tabpanel"></div>
++    </section>
++    <section id="metrics" class="hidden"></section>
++  </div>
+ 
+   <div class="live" aria-live="polite" id="live"></div>
+ </div>
+ 
++<script src="../shared/config.js"></script>
++<script src="../shared/api.js"></script>
+ <script src="js/admin.js"></script>
+ </body>
+ </html>
+diff --git a/admin/js/admin.js b/admin/js/admin.js
+index d7942b5..13c1ccb 100644
+--- a/admin/js/admin.js
++++ b/admin/js/admin.js
+@@ -1,162 +1,242 @@
+-/* ---------- State (swap for fetch() calls when the backend is ready) ---------- */
++/* Admin screens. All server calls go through window.RD_API (see ../shared/api.js). */
++const C = window.RD_CONFIG, api = window.RD_API;
++
+ const state = {
+-  tab: "kyc",
+-  kyc:   { name: "BABATUNDE ADEYEMI", match: 100, status: "pending", rejecting: false },
+-  proof: { reviewer: "Chinedu O.", property: "2-Bed Flat, Yaba",
+-           text: "Direct landlord without agent wahala. Compound never floods even in July heavy rains...", status: "pending" },
+-  flag:  { title: "Cheap 2-Bed in Lekki", reports: 2,
+-           reason: "Agent pretending to be landlord and demanding N10,000 inspection fee.", status: "pending" },
+-  rejectReasons: [
+-    "Name on Utility Bill does not match Government ID",
+-    "Government ID is expired or unreadable",
+-    "Ownership document is not for this property"
+-  ],
+-  metrics: {
+-    cards: [
+-      { label: "North star metric",   value: "342",   delta: "Physical Viewing Attended (+28%)", valueGreen: false, deltaDim: false },
+-      { label: "Verified live listing", value: "128", delta: "Physical Viewing Attended (+28%)", valueGreen: false, deltaDim: true },
+-      { label: "Viewing-to-let rate", value: "34.5%", delta: "Physical Viewing Attended (+28%)", valueGreen: false, deltaDim: false },
+-      { label: "North star metric",   value: "0.4%",  delta: "Physical Viewing Attended (+28%)", valueGreen: true,  deltaDim: true }
+-    ],
+-    hoods: [
+-      { name: "Yaba (Sabo / Akoko)",          listings: 54, avg: "N1.65M", pct: 80 },
+-      { name: "Surulere (Aguda / Bode Thomas)", listings: 46, avg: "N1.20M", pct: 55 },
+-      { name: "Lekki Phase 1 (Pilot)",        listings: 28, avg: "N1.65M", pct: 40 }
+-    ]
+-  }
++  tab: "kyc", loading: false, error: "",
++  kyc: [], flags: [], reviews: [], reviewsNote: "",
++  rejecting: null, busyId: null, done: {}, rowErr: {},
++  metrics: null, metricsErr: "", metricsLoading: false
+ };
++const REJECT_REASONS = [
++  "Name on Utility Bill does not match Government ID",
++  "Government ID is expired or unreadable",
++  "Ownership document is not for this property"
++];
+ 
+ /* ---------- Helpers ---------- */
+ const $ = (s, r = document) => r.querySelector(s);
++const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+ const tick = '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22l9 10L34 6"/></svg>';
+ const say = msg => { $("#live").textContent = msg; };
+-const open = n => n.status === "pending" ? 1 : 0;
++const first = (o, ...keys) => { for (const k of keys) { const v = o && o[k]; if (v !== undefined && v !== null && v !== "") return v; } };
++const naira = v => { v = Number(v); return !v ? "—" : v >= 1e6 ? "N" + (v / 1e6).toFixed(2).replace(/0$/, "") + "M" : "N" + v.toLocaleString("en-NG"); };
++const finished = ["approved", "verified", "rejected", "resolved", "dismissed", "closed", "suspended"];
++const pending = x => !finished.includes(String(first(x, "status", "verification_status") || "").toLowerCase());
++
++/* ---------- Normalisers (the response fields are not fully documented yet) ---------- */
++function docOf(item, kind) {
++  const direct = kind === "id"
++    ? first(item, "gov_id_url", "government_id_url", "gov_id", "id_document_url")
++    : first(item, "ownership_proof_url", "ownership_proof", "proof_url");
++  if (direct) return api.fileUrl(typeof direct === "string" ? direct : direct.url);
++  const docs = Array.isArray(item.documents) ? item.documents : [];
++  const hit = docs.find(d => new RegExp(kind === "id" ? "gov|id" : "own|proof", "i").test(d.type || d.name || ""));
++  return hit ? api.fileUrl(hit.url) : "";
++}
++const kycItem = v => ({
++  id: api.idOf(v),
++  name: first(v, "full_name", "landlord_name", "name") || (v.landlord && first(v.landlord, "full_name", "name")) || "Landlord",
++  idDoc: docOf(v, "id"), proofDoc: docOf(v, "proof"),
++  match: first(v, "name_match", "name_match_score", "name_match_percent")
++});
++const flagItem = r => ({
++  id: api.idOf(r),
++  listingId: first(r, "listing_id") || (r.listing && api.idOf(r.listing)),
++  title: first(r, "listing_title") || (r.listing && r.listing.title) || "Listing",
++  count: first(r, "report_count", "reports_count", "count") || 1,
++  reason: first(r, "reason", "description", "message", "details") || "No reason given"
++});
++
++/* ---------- Data loading ---------- */
++async function loadQueues() {
++  state.loading = true; state.error = ""; render();
++  const [v, r] = await Promise.allSettled([api.admin.verifications(), api.admin.reports()]);
++  if ([v, r].some(x => x.status === "rejected" && [401, 403].includes(x.reason.status))) return lock("That key was not accepted.");
++  state.kyc = v.status === "fulfilled" ? api.asList(v.value, "verifications").filter(pending).map(kycItem) : [];
++  state.flags = r.status === "fulfilled" ? api.asList(r.value, "reports").filter(pending).map(flagItem) : [];
++  const failed = [v, r].find(x => x.status === "rejected");
++  if (failed) state.error = failed.reason.message;
++
++  const path = C.ENDPOINTS.adminReviews;
++  if (!path) state.reviewsNote = "The review-moderation endpoint isn’t available on the server yet, so there is nothing to approve here.";
++  else {
++    try {
++      state.reviews = api.asList(await api.request(path, { admin: true }), "reviews").map(x => ({
++        id: api.idOf(x), reviewer: first(x, "reviewer_name") || "Reviewer", property: first(x, "listing_title") || "", text: first(x, "text", "body", "comment") || ""
++      }));
++    } catch (e) { state.reviewsNote = e.message; }
++  }
++  state.loading = false; render();
++}
++
++function lock(message) {
++  api.clearAdminKey(); $("#gateErr").textContent = message || "";
++  $("#app").classList.add("hidden"); $("#gate").classList.remove("hidden"); $("#signout").classList.add("hidden");
++  state.loading = false;
++}
++function unlock() {
++  $("#gate").classList.add("hidden"); $("#app").classList.remove("hidden"); $("#signout").classList.remove("hidden");
++  loadQueues();
++}
++
++/* ---------- Views ---------- */
++const open = () => ({ kyc: state.kyc.filter(x => !state.done[x.id]).length, proof: state.reviews.length, flags: state.flags.filter(x => !state.done[x.id]).length });
+ 
+-/* ---------- Tabs ---------- */
+ function renderTabs() {
+-  const items = [
+-    ["kyc",   "1. Landlord KYC",  open(state.kyc)],
+-    ["proof", "2. Review Proof",  open(state.proof)],
+-    ["flags", "3. Fraud Flags",   open(state.flag)]
+-  ];
+-  $("#tabs").innerHTML = items.map(([id, label, n]) =>
+-    `<button class="tab" role="tab" data-tab="${id}" aria-selected="${state.tab === id}">${label} (${n})</button>`
+-  ).join("");
++  const n = open();
++  const items = [["kyc", "1. Landlord KYC", n.kyc], ["proof", "2. Review Proof", n.proof], ["flags", "3. Fraud Flags", n.flags]];
++  $("#tabs").innerHTML = items.map(([id, label, c]) =>
++    `<button class="tab" role="tab" data-tab="${id}" aria-selected="${state.tab === id}">${label} (${c})</button>`).join("");
+ }
+ 
+-/* ---------- Panels ---------- */
+-function renderKyc() {
+-  const k = state.kyc;
++const empty = msg => `<p class="note empty-note">${esc(msg)}</p>`;
++const link = (url, label) => url ? `<a class="doclink" href="${esc(url)}" target="_blank" rel="noopener">View ${label} ↗</a>` : `<span class="doclink off">No ${label} on file</span>`;
++
++function kycView(k) {
++  const doneState = state.done[k.id];
++  const rejecting = state.rejecting === k.id, busy = state.busyId === k.id;
+   let actions;
+-  if (k.status === "approved") {
+-    actions = `<div class="result ok">${tick}<span>Approved</span></div>`;
+-  } else if (k.status === "rejected") {
+-    actions = `<div class="result no"><span>Rejected: ${k.reasonText}</span></div>`;
+-  } else {
+-    actions = `
+-      <div class="stack">
+-        <button class="btn btn-soft" id="rejectBtn" aria-expanded="${k.rejecting}">Reject with Reason</button>
+-        <button class="btn btn-green" id="approveBtn">Approve Landlord KYC</button>
+-      </div>
+-      ${k.rejecting ? `
+-      <div class="reject-panel">
+-        <label for="reason">Select Rejection Reason:</label>
+-        <select id="reason">
+-          <option value="">Choose a reason</option>
+-          ${state.rejectReasons.map(r => `<option>${r}</option>`).join("")}
+-        </select>
+-        <p class="err" id="err"></p>
+-        <button class="btn" id="confirmReject">Confirm Rejection</button>
+-      </div>` : ""}`;
+-  }
+-  return `
++  if (doneState === "approved") actions = `<div class="result ok">${tick}<span>Approved</span></div>`;
++  else if (doneState && doneState.startsWith("rejected")) actions = `<div class="result no"><span>Rejected: ${esc(doneState.slice(9))}</span></div>`;
++  else actions = `
++    <div class="stack">
++      <button class="btn btn-soft" data-reject="${esc(k.id)}" aria-expanded="${rejecting}" ${busy ? "disabled" : ""}>Reject with Reason</button>
++      <button class="btn btn-green" data-approve="${esc(k.id)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? "Saving…" : "Approve Landlord KYC"}</button>
++    </div>
++    ${rejecting ? `<div class="reject-panel">
++      <label for="reason">Select Rejection Reason:</label>
++      <select id="reason"><option value="">Choose a reason</option>${REJECT_REASONS.map(r => `<option>${r}</option>`).join("")}</select>
++      <p class="err" id="err"></p><button class="btn" data-confirm="${esc(k.id)}" ${busy ? "disabled" : ""}>Confirm Rejection</button></div>` : ""}`;
++  const m = k.match != null && k.match !== "" ? `${String(k.match).replace(/%$/, "")}% Match` : "";
++  return `<article class="item">
++    <p class="who">${esc(k.name)}</p>
+     <div class="docs">
+-      <div class="doc"><h3>Government ID</h3><div class="file">[NIN Card: ${k.name}]</div></div>
+-      <div class="doc"><h3>OWNERSHIP PROOF</h3><div class="file">Deed/Utility Bill: ${k.name}</div></div>
++      <div class="doc"><h3>Government ID</h3><div class="file">${link(k.idDoc, "ID")}</div></div>
++      <div class="doc"><h3>OWNERSHIP PROOF</h3><div class="file">${link(k.proofDoc, "proof")}</div></div>
+     </div>
+-    <div class="match">${tick}<span>Automated Name Match: ${k.match}% Match</span></div>
+-    <div class="actions">${actions}</div>`;
+-}
+-
+-function renderProof() {
+-  const p = state.proof;
+-  return `<div class="case proof">
+-    <h2>Reviewer: ${p.reviewer} (Property: ${p.property})</h2>
+-    <p class="quote">“${p.text}”</p>
+-    ${p.status === "approved"
+-      ? `<div class="result ok" style="margin:0">${tick}<span>Review published</span></div>`
+-      : `<button class="btn btn-green" id="publishBtn">Approve &amp; Publish Review</button>`}
+-  </div>`;
++    ${m ? `<div class="match">${tick}<span>Automated Name Match: ${esc(m)}</span></div>` : ""}
++    ${state.rowErr[k.id] ? `<p class="err">${esc(state.rowErr[k.id])}</p>` : ""}
++    <div class="actions">${actions}</div></article>`;
+ }
+ 
+-function renderFlags() {
+-  const f = state.flag;
++function flagView(f) {
++  const d = state.done[f.id], busy = state.busyId === f.id;
+   return `<div class="case flag">
+-    <h2>Flagged Listing: “${f.title}” (Reported by ${f.reports} Tenants)</h2>
+-    <p class="reason">Reason: “${f.reason}”</p>
+-    ${f.status === "banned"
+-      ? `<div class="result no" style="margin:0"><span>Listing suspended and landlord banned</span></div>`
+-      : `<button class="btn btn-red" id="banBtn">Suspend Listing &amp; Ban Fraudster</button>`}
++    <h2>Flagged Listing: “${esc(f.title)}” (Reported by ${esc(f.count)} ${Number(f.count) === 1 ? "Tenant" : "Tenants"})</h2>
++    <p class="reason">Reason: “${esc(f.reason)}”</p>
++    ${state.rowErr[f.id] ? `<p class="err">${esc(state.rowErr[f.id])}</p>` : ""}
++    ${d ? `<div class="result no" style="margin:0"><span>Listing suspended</span></div>`
++        : `<button class="btn btn-red" data-ban="${esc(f.id)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? "Saving…" : "Suspend Listing &amp; Ban Fraudster"}</button>`}
+   </div>`;
+ }
+ 
+ function render() {
++  if (!api.hasAdminKey()) return;
+   renderTabs();
+-  $("#panel").innerHTML = { kyc: renderKyc, proof: renderProof, flags: renderFlags }[state.tab]();
++  let html;
++  if (state.loading) html = empty("Loading the queue…");
++  else {
++    const err = state.error ? `<p class="err">${esc(state.error)}</p>` : "";
++    if (state.tab === "kyc") html = err + (state.kyc.length ? state.kyc.map(kycView).join("") : empty("No landlord verifications waiting."));
++    else if (state.tab === "proof") html = state.reviews.length
++      ? state.reviews.map(r => `<div class="case proof"><h2>Reviewer: ${esc(r.reviewer)} (Property: ${esc(r.property)})</h2><p class="quote">“${esc(r.text)}”</p></div>`).join("")
++      : empty(state.reviewsNote || "No reviews waiting.");
++    else html = err + (state.flags.length ? state.flags.map(flagView).join("") : empty("No flagged listings."));
++  }
++  $("#panel").innerHTML = html;
+ }
+ 
+ /* ---------- Metrics ---------- */
++async function loadMetrics() {
++  state.metricsLoading = true; state.metricsErr = ""; renderMetrics();
++  try { state.metrics = await api.admin.analytics(); }
++  catch (e) { if ([401, 403].includes(e.status)) return lock("That key was not accepted."); state.metricsErr = e.message; }
++  state.metricsLoading = false; renderMetrics();
++}
+ function renderMetrics() {
+-  const m = state.metrics;
+-  $("#metrics").innerHTML = `
+-    <div class="cards">${m.cards.map(c => `
+-      <div class="metric">
+-        <h3>${c.label}</h3>
+-        <div class="num ${c.valueGreen ? "g" : ""}">${c.value}</div>
+-        <div class="delta ${c.deltaDim ? "dim" : ""}">${c.delta}</div>
+-      </div>`).join("")}
+-    </div>
+-    <div class="hoods">
+-      <h2>Verified Listings &amp; Average Total Move-In Cost by Pilot Neighbourhood</h2>
+-      ${m.hoods.map(h => `
+-        <div class="hood">
+-          <div class="row">
+-            <span class="name">${h.name}</span>
+-            <span class="meta">${h.listings} listings • Avg Move-In: <b>${h.avg}</b></span>
+-          </div>
+-          <div class="track" role="img" aria-label="${h.name}: ${h.listings} listings, average move-in ${h.avg}">
+-            <div class="fill" data-w="${h.pct}"></div>
+-          </div>
+-        </div>`).join("")}
+-    </div>`;
++  const box = $("#metrics");
++  if (state.metricsLoading) return void (box.innerHTML = empty("Loading metrics…"));
++  if (state.metricsErr) return void (box.innerHTML = `<p class="err">${esc(state.metricsErr)}</p>`);
++  const a = state.metrics || {}, g = (...k) => first(a, ...k) ?? first(a.summary || {}, ...k) ?? first(a.totals || {}, ...k);
++  const pct = v => v == null ? "—" : (Number(v) <= 1 ? (Number(v) * 100).toFixed(1) : Number(v)) + "%";
++  const cards = [
++    ["North star metric", g("physical_viewings_attended", "viewings_attended", "north_star", "north_star_metric"), "Physical Viewing Attended", false],
++    ["Verified live listing", g("verified_live_listings", "live_listings", "active_listings"), "Listings live and verified", false],
++    ["Viewing-to-let rate", pct(g("viewing_to_let_rate", "viewing_to_let")), "Viewings that became lettings", false],
++    ["Fraud report rate", pct(g("fraud_report_rate", "report_rate", "fraud_rate")), "Reports per live listing", true]
++  ];
++  const hoods = [].concat(g("neighbourhoods", "by_neighbourhood", "neighbourhood_stats") || []);
++  const max = Math.max(1, ...hoods.map(h => Number(first(h, "listings", "listing_count", "count")) || 0));
++  const known = cards.some(c => c[1] != null && c[1] !== "—") || hoods.length;
++  if (!known) console.info("Unrecognised /admin/analytics payload:", state.metrics);
++  box.innerHTML = `${known ? "" : '<p class="note">The analytics response has fields this screen doesn’t recognise yet (see the browser console).</p>'}
++    <div class="cards">${cards.map(([l, v, s, green]) => `
++      <div class="metric"><h3>${l}</h3><div class="num ${green ? "g" : ""}">${esc(v ?? "—")}</div><div class="delta">${s}</div></div>`).join("")}</div>
++    <div class="hoods"><h2>Verified Listings &amp; Average Total Move-In Cost by Pilot Neighbourhood</h2>
++      ${hoods.length ? hoods.map(h => {
++        const n = Number(first(h, "listings", "listing_count", "count")) || 0;
++        const name = first(h, "name", "neighbourhood", "neighbourhood_name", "neighbourhood_id");
++        const avg = first(h, "avg_move_in_ngn", "avg_total_move_in_ngn", "avg_move_in", "average_move_in");
++        return `<div class="hood"><div class="row"><span class="name">${esc(name)}</span>
++          <span class="meta">${n} listings • Avg Move-In: <b>${naira(avg)}</b></span></div>
++          <div class="track" role="img" aria-label="${esc(name)}: ${n} listings"><div class="fill" data-w="${Math.round(n / max * 100)}"></div></div></div>`;
++      }).join("") : empty("No neighbourhood data yet.")}</div>`;
+   requestAnimationFrame(() => document.querySelectorAll(".fill").forEach(f => f.style.width = f.dataset.w + "%"));
+ }
+ 
+-/* ---------- Events ---------- */
+-document.addEventListener("click", e => {
+-  const t = e.target.closest("button"); if (!t) return;
++/* ---------- Actions ---------- */
++async function approve(id) {
++  state.busyId = id; state.rowErr[id] = ""; render();
++  try { await api.admin.reviewVerification(id, "approved"); state.done[id] = "approved"; say("Landlord KYC approved"); }
++  catch (e) { state.rowErr[id] = e.message; }
++  state.busyId = null; render();
++}
++async function confirmReject(id) {
++  const reason = $("#reason").value;
++  if (!reason) { $("#err").textContent = "Choose a reason before confirming."; return; }
++  state.busyId = id; state.rowErr[id] = ""; render();
++  try { await api.admin.reviewVerification(id, "rejected", reason); state.done[id] = "rejected: " + reason; state.rejecting = null; say("Landlord KYC rejected"); }
++  catch (e) { state.rowErr[id] = e.message; }
++  state.busyId = null; render();
++}
++async function ban(id) {
++  const f = state.flags.find(x => x.id === id); if (!f) return;
++  state.busyId = id; state.rowErr[id] = ""; render();
++  try {
++    if (f.listingId) await api.admin.setListingStatus(f.listingId, "suspended");
++    await api.admin.updateReport(id, "resolved");
++    state.done[id] = "suspended"; say("Listing suspended");
++  } catch (e) { state.rowErr[id] = e.message; }
++  state.busyId = null; render();
++}
+ 
+-  if (t.dataset.view) {
++/* ---------- Events ---------- */
++document.addEventListener("click", ev => {
++  const t = ev.target.closest("button"); if (!t || t.disabled) return;
++  const ds = t.dataset;
++  if (t.id === "gateGo") tryKey();
++  else if (t.id === "signout") lock("");
++  else if (ds.view) {
+     document.querySelectorAll(".views button").forEach(b => b.setAttribute("aria-selected", b === t));
+-    $("#queue").classList.toggle("hidden", t.dataset.view !== "queue");
+-    $("#metrics").classList.toggle("hidden", t.dataset.view !== "metrics");
+-    if (t.dataset.view === "metrics") renderMetrics();
+-    return;
+-  }
+-  if (t.dataset.tab) { state.tab = t.dataset.tab; render(); return; }
+-
+-  switch (t.id) {
+-    case "approveBtn":    state.kyc.status = "approved"; state.kyc.rejecting = false; say("Landlord KYC approved"); render(); break;
+-    case "rejectBtn":     state.kyc.rejecting = !state.kyc.rejecting; render(); if (state.kyc.rejecting) $("#reason").focus(); break;
+-    case "confirmReject": {
+-      const v = $("#reason").value;
+-      if (!v) { $("#err").textContent = "Choose a reason before confirming."; return; }
+-      state.kyc.status = "rejected"; state.kyc.reasonText = v; state.kyc.rejecting = false;
+-      say("Landlord KYC rejected"); render(); break;
+-    }
+-    case "publishBtn":    state.proof.status = "approved"; say("Review published"); render(); break;
+-    case "banBtn":        state.flag.status = "banned"; say("Listing suspended and landlord banned"); render(); break;
++    $("#queue").classList.toggle("hidden", ds.view !== "queue");
++    $("#metrics").classList.toggle("hidden", ds.view !== "metrics");
++    if (ds.view === "metrics") loadMetrics();
+   }
++  else if (ds.tab) { state.tab = ds.tab; render(); }
++  else if (ds.approve) approve(ds.approve);
++  else if (ds.reject) { state.rejecting = state.rejecting === ds.reject ? null : ds.reject; render(); if (state.rejecting) $("#reason").focus(); }
++  else if (ds.confirm) confirmReject(ds.confirm);
++  else if (ds.ban) ban(ds.ban);
+ });
++$("#adminKey").addEventListener("keydown", e => { if (e.key === "Enter") tryKey(); });
++
++async function tryKey() {
++  const key = $("#adminKey").value.trim();
++  if (!key) { $("#gateErr").textContent = "Enter the admin key."; return; }
++  api.setAdminKey(key); $("#gateErr").textContent = ""; $("#gateGo").disabled = true;
++  try { await api.admin.verifications(); $("#adminKey").value = ""; unlock(); }
++  catch (e) { api.clearAdminKey(); $("#gateErr").textContent = [401, 403].includes(e.status) ? "That key was not accepted." : e.message; }
++  $("#gateGo").disabled = false;
++}
+ 
+-render();
++if (api.hasAdminKey()) unlock(); else lock("");
+diff --git a/landlord/css/landlord.css b/landlord/css/landlord.css
+index a1bb65e..1dd1899 100644
+--- a/landlord/css/landlord.css
++++ b/landlord/css/landlord.css
+@@ -158,3 +158,12 @@ input[type=text],input[type=number]{transition:border-color .18s ease,box-shadow
+ .notice{animation:rise .28s ease both}
+ @keyframes rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+ @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
++
++/* ---------- Backend states ---------- */
++select{width:100%;padding:11px 10px;border:1px solid var(--line);border-radius:6px;font:500 12px Inter;background:#fff}
++select:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px rgba(16,89,75,.15)}
++.muted{color:var(--muted);font-weight:600}
++.note{color:var(--muted);font-size:13px;margin-top:10px}
++.muted-row{cursor:default;color:var(--muted);border-color:var(--line);background:#fafafa}
++.chip.soon{background:#eee;color:var(--muted)}
++.btn[disabled],.rbtn[disabled],.letbtn[disabled]{opacity:.6;cursor:progress;box-shadow:none}
+diff --git a/landlord/index.html b/landlord/index.html
+index dd145eb..4d4686a 100644
+--- a/landlord/index.html
++++ b/landlord/index.html
+@@ -16,6 +16,8 @@
+ </nav>
+ <main class="wrap" id="app"></main>
+ <div class="vh" aria-live="polite" id="live"></div>
++<script src="../shared/config.js"></script>
++<script src="../shared/api.js"></script>
+ <script src="js/landlord.js"></script>
+ </body>
+ </html>
+diff --git a/landlord/js/landlord.js b/landlord/js/landlord.js
+index 9dcab89..466ce95 100644
+--- a/landlord/js/landlord.js
++++ b/landlord/js/landlord.js
+@@ -1,37 +1,31 @@
+-/* ---------- State (swap for fetch() calls when the backend is ready) ---------- */
++/* Landlord screens. All server calls go through window.RD_API (see ../shared/api.js). */
++const C = window.RD_CONFIG, api = window.RD_API;
++const MIN_PHOTOS = 1, MAX_PHOTOS = 6, MAX_BYTES = 5 * 1024 * 1024, PHOTO_TYPES = ["image/jpeg", "image/png"];
++
++/* The backend has no "my listings" endpoint yet, so this browser remembers the ids of listings
++   it created and loads each with GET /listings/{id}. Replace with a real endpoint when it exists. */
++const mine = {
++  key: "rd_my_listings",
++  get() { try { return JSON.parse(localStorage.getItem(this.key) || "[]"); } catch { return []; } },
++  add(id) { const a = this.get().filter(x => x !== id); a.unshift(id); try { localStorage.setItem(this.key, JSON.stringify(a)); } catch { /* ignore */ } }
++};
++
+ const state = {
+-  tab: "live",
+-  step: 1,
+-  notice: "",
+-  errors: {},
+-  kyc: {
+-    id:    { name: "NIN_Babatunde_Adeyemi.pdf" },
+-    proof: { name: "NIN_Babatunde_Adeyemi.pdf" }
+-  },
++  tab: "live", step: 1, notice: "", errors: {}, busy: false,
++  kyc: { id: null, proof: null, submitted: false },
+   draft: {
+-    title: "", hood: "", photos: [],
+-    video: { name: "Walkthrough_tour_apartment.mp4 (12.5MB)" },
++    title: "", type: "", hood: "", address: "", photos: [], video: null, imageUrls: null,
+     costs: { rent: "", service: "", caution: "", legal: "0" },
+-    none:  { service: false, caution: false },
++    none: { service: false, caution: false },
+     slots: [
+-      { label: "Saturday (10 AM - 2 PM)", on: true },
+-      { label: "Sundays (2 PM - 5 PM)",   on: true },
+-      { label: "Wednesday (4 PM - 6 PM)", on: false }
++      { label: "Saturday (10 AM - 2 PM)", day: "saturday", start: "10:00", end: "14:00", on: true },
++      { label: "Sundays (2 PM - 5 PM)", day: "sunday", start: "14:00", end: "17:00", on: true },
++      { label: "Wednesday (4 PM - 6 PM)", day: "wednesday", start: "16:00", end: "18:00", on: false }
+     ]
+   },
+-  requests: [
+-    { id: 1, name: "Damilola Adewale", flat: ["Newly Renovated", "2-Bedroom Flat"], when: "Sat, Nov 21 • 11:00 AM", secs: 6135,  status: "pending" },
+-    { id: 2, name: "Ibrahim Musa",     flat: ["Executive Mini-Flat", "1-Bedroom Flat"], when: "Sat, Nov 22 • 2:00 PM", secs: 11700, status: "pending" }
+-  ],
+-  props: [
+-    { id: 1, name: "Spacious 3-Bedroom Flat With BQ", hood: "Ikeja GRA",                 total: 2600000, status: "live" },
+-    { id: 2, name: "Newly Renovated 2-Bedroom Flat",  hood: "Yaba (Sabo)",               total: 1800000, status: "live" },
+-    { id: 3, name: "Executive Mini-Flat (1-Bedroom)", hood: "Surulere (Aguda)",          total: 1125000, status: "live" },
+-    { id: 4, name: "Modern Self-Contain Studio",      hood: "Lekki Phase 1 (Admiralty)", total: 1500000, status: "live" }
+-  ]
++  requests: [], requestsNote: "", props: [], loading: false, loaded: false
+ };
+ const HOODS = ["Yaba (Sabo / Akoko)", "Surulere (Aguda / Bode Thomas)", "Lekki Phase 1 (Pilot)"];
+-const MIN_PHOTOS = 6, MAX_PHOTOS = 8;
+ 
+ /* ---------- Helpers ---------- */
+ const $ = (s, r = document) => r.querySelector(s);
+@@ -39,7 +33,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
+ const naira = n => "₦" + Number(n || 0).toLocaleString("en-NG");
+ const say = m => { $("#live").textContent = m; };
+ const hms = s => [s / 3600, (s % 3600) / 60, s % 60].map(v => String(Math.floor(v)).padStart(2, "0")).join(":");
+-const err = k => state.errors[k] ? `<p class="err" role="alert">${state.errors[k]}</p>` : "";
++const err = k => state.errors[k] ? `<p class="err" role="alert">${esc(state.errors[k])}</p>` : "";
++const busyAttr = () => state.busy ? 'disabled aria-busy="true"' : "";
+ const total = () => {
+   const c = state.draft.costs, n = state.draft.none;
+   return (+c.rent || 0) + (n.service ? 0 : +c.service || 0) + (n.caution ? 0 : +c.caution || 0) + (+c.legal || 0);
+@@ -54,23 +49,25 @@ const icons = {
+ 
+ /* ---------- KYC ---------- */
+ function viewKyc() {
+-  const card = (key, icon, title, hint) => `
+-    <div class="drop">
++  const k = state.kyc;
++  const card = (key, icon, title, hint) => {
++    const f = k[key];
++    const label = k.submitted ? "✓ Submitted" : f ? "✓ Selected" : "Choose file";
++    return `<div class="drop">
+       <div class="drop-h">${icon}<h3>${title}</h3></div>
+       <p class="hint">${hint}</p>
+-      <label class="file">
+-        <span>${esc(state.kyc[key].name)}</span><b class="ok">✓ Uploaded</b>
+-        <input class="vh" type="file" data-kyc="${key}" accept=".pdf,image/*" aria-label="Replace ${title}">
+-      </label>
++      <label class="file"><span>${f ? esc(f.name) : "No file chosen"}</span><b class="${f || k.submitted ? "ok" : "muted"}">${label}</b>
++        <input class="vh" type="file" data-kyc="${key}" accept=".pdf,image/jpeg,image/png" aria-label="Choose ${title}" ${k.submitted ? "disabled" : ""}></label>
+     </div>`;
++  };
+   return `
+     <div class="head"><h1>Landlord &amp; Caretaker Verification (KYC)</h1><span class="badge pending">STATUS: PENDING</span></div>
+     <p class="lead">Required before publishing listings. Listings remain in Draft until approved by Admin</p>
+     <div class="drops">
+       ${card("id", icons.doc, "1. Valid Government ID", "NIN Slip, Nigerian Driver’s License, or International Passport")}
+       ${card("proof", icons.bld, "2. Proof of Ownership / Caretaker Auth", "Title deed, tenancy agreement or caretaker authorisation letter")}
+-    </div>
+-    <button class="btn wide" id="kycNext">Continue to Create Draft Listing →</button>`;
++    </div>${err("kyc")}
++    <button class="btn wide" id="kycNext" ${busyAttr()}>${state.busy ? "Uploading…" : "Continue to Create Draft Listing →"}</button>`;
+ }
+ 
+ /* ---------- Listing wizard ---------- */
+@@ -79,30 +76,35 @@ function viewStep1() {
+   const tiles = Array.from({ length: Math.max(3, d.photos.length) }, (_, i) => {
+     const p = d.photos[i];
+     return p
+-      ? `<div class="tile"><img src="${p.url}" alt="${esc(p.name)}"><button data-rm="${i}" aria-label="Remove ${esc(p.name)}">×</button></div>`
++      ? `<div class="tile"><img src="${p.url}" alt="${esc(p.file.name)}"><button data-rm="${i}" aria-label="Remove ${esc(p.file.name)}">×</button></div>`
+       : `<div class="tile">${icons.img}</div>`;
+   }).join("");
++  const video = C.FEATURES.videoUpload
++    ? `<label class="vrow"><span>${d.video ? esc(d.video.name) : "Choose a walkthrough video"}</span>${d.video ? '<span class="chip">Ready</span>' : ""}
++        <input class="vh" type="file" id="video" accept="video/*"></label>${err("video")}`
++    : `<div class="vrow muted-row"><span>Walkthrough video</span><span class="chip soon">Coming soon</span></div>
++       <p class="note">Video upload isn’t available on the server yet, so it isn’t required for now.</p>`;
+   return `
+     <div class="head"><h1>Step 1: Property Details &amp; Walkthrough Media</h1><span class="badge draft">Status: <b>DRAFT</b></span></div>
+     <div class="cols">
+       <div>
+         <div class="field"><label for="title">Property Name/Title</label>
+           <input type="text" id="title" value="${esc(d.title)}" autocomplete="off">${err("title")}</div>
++        <div class="field"><label for="type">Property Type</label>
++          <select id="type"><option value="">Choose a type</option>${C.PROPERTY_TYPES.map(([v, l]) => `<option value="${v}" ${d.type === v ? "selected" : ""}>${l}</option>`).join("")}</select>${err("type")}</div>
+         <div class="field"><label for="hood">Price Neighbourhood</label>
+           <input type="text" id="hood" list="hoods" value="${esc(d.hood)}" autocomplete="off">
+           <datalist id="hoods">${HOODS.map(h => `<option value="${h}">`).join("")}</datalist>${err("hood")}</div>
++        <div class="field"><label for="address">Street Address</label>
++          <input type="text" id="address" value="${esc(d.address)}" autocomplete="off">${err("address")}</div>
+       </div>
+       <div class="photos">
+-        <label class="drop-label">${icons.up}<span><b>Property Photos</b> (${MIN_PHOTOS}-${MAX_PHOTOS} Minimum Uploaded)  ${d.photos.length}/${MAX_PHOTOS}</span>
+-          <input class="vh" type="file" id="photos" accept="image/*" multiple></label>
++        <label class="drop-label">${icons.up}<span><b>Property Photos</b> (JPEG or PNG, up to ${MAX_PHOTOS})  ${d.photos.length}/${MAX_PHOTOS}</span>
++          <input class="vh" type="file" id="photos" accept="image/jpeg,image/png" multiple></label>
+         <div class="tiles">${tiles}</div>${err("photos")}
+       </div>
+     </div>
+-    <div class="video">
+-      <h2>Mandatory Walkthrough Video (Essential)</h2>
+-      <label class="vrow"><span>${d.video ? esc(d.video.name) : "Choose a walkthrough video"}</span>${d.video ? '<span class="chip">100% Ready</span>' : ""}
+-        <input class="vh" type="file" id="video" accept="video/*"></label>${err("video")}
+-    </div>
++    <div class="video"><h2>Mandatory Walkthrough Video (Essential)</h2>${video}</div>
+     <button class="btn step" id="next1">Next: Mandatory Cost Breakdown →</button>`;
+ }
+ 
+@@ -135,40 +137,72 @@ function viewStep3() {
+     <p class="lead">Tenants can only book times you mark available. Redis prevents double-booking</p>
+     <div class="slots">${state.draft.slots.map((s, i) => `
+       <label class="slot ${s.on ? "on" : ""}"><input type="checkbox" data-slot="${i}" ${s.on ? "checked" : ""}>${s.label}</label>`).join("")}
+-    </div>${err("slots")}
+-    <button class="btn step" id="publish">Publish Listing Live</button>
+-    <button class="back" id="back">← Back to cost breakdown</button>`;
++    </div>${err("slots")}${err("publish")}
++    <button class="btn step" id="publish" ${busyAttr()}>${state.busy ? "Publishing…" : "Publish Listing Live"}</button>
++    <button class="back" id="back" ${busyAttr()}>← Back to cost breakdown</button>`;
+ }
+ 
+ /* ---------- Dashboard ---------- */
++const tabOf = s => ({ active: "live", booked: "live", pending_moderation: "draft", rented: "let", suspended: "suspended" }[s] || "draft");
++
+ function viewDashboard() {
+   const reqs = state.requests.map(r => {
+     const right = r.status === "pending"
+-      ? `<div class="rbtns"><button class="rbtn acc" data-acc="${r.id}">Accept</button><button class="rbtn dec" data-dec="${r.id}">Decline</button></div>`
++      ? `<div class="rbtns"><button class="rbtn acc" data-acc="${esc(r.id)}">Accept</button><button class="rbtn dec" data-dec="${esc(r.id)}">Decline</button></div>`
+       : `<div class="state ${r.status}">${r.status.toUpperCase()}</div>`;
+     return `<div class="req">
+-      <div><div class="who">${esc(r.name)}</div>
+-        <div class="what">${esc(r.flat[0])}<br>${esc(r.flat[1])}</div>
+-        <div class="when">${esc(r.when)}</div>
+-        ${r.status === "pending" ? `<div class="timer">${icons.clock}<span>Auto-expires in <span data-timer="${r.id}">${hms(r.secs)}</span> if ignored</span></div>` : ""}</div>
++      <div><div class="who">${esc(r.name)}</div><div class="what">${esc(r.flat)}</div><div class="when">${esc(r.when)}</div>
++        ${r.status === "pending" && r.secs != null ? `<div class="timer">${icons.clock}<span>Auto-expires in <span data-timer="${esc(r.id)}">${hms(r.secs)}</span> if ignored</span></div>` : ""}</div>
+       ${right}</div>`;
+   }).join("");
++  const reqBody = reqs || `<p class="empty">${esc(state.requestsNote || "No viewing requests right now.")}</p>`;
++
+   const tabs = ["live", "draft", "let", "suspended"];
+-  const list = state.props.filter(p => p.status === state.tab);
+-  const props = list.length ? list.map(p => `
++  const list = state.props.filter(p => tabOf(p.status) === state.tab);
++  const emptyText = {
++    live: "No live properties yet. A listing goes live once admin approves it.",
++    draft: "Nothing waiting for review.", let: "No rented properties yet.", suspended: "No suspended properties."
++  }[state.tab];
++  const props = state.loading ? '<p class="empty">Loading your properties…</p>'
++    : list.length ? list.map(p => `
+     <div class="prop"><div><h3>${esc(p.name)}</h3><div class="m">${esc(p.hood)}</div><div class="m">Total Move-In: ${naira(p.total)}</div></div>
+-      ${p.status === "live" ? `<button class="letbtn" data-let="${p.id}">Mark as “Let” (Rented)</button>` : ""}</div>`).join("")
+-    : `<p class="empty">No ${state.tab} properties yet.</p>`;
++      ${tabOf(p.status) === "live" ? `<button class="letbtn" data-let="${esc(p.id)}" ${busyAttr()}>Mark as “Let” (Rented)</button>` : ""}</div>`).join("")
++    : `<p class="empty">${emptyText}</p>`;
+   const notice = state.notice ? `<p class="notice" role="status">${esc(state.notice)}</p>` : "";
+-  return `${notice}
+-    <section class="panel"><h2>Incoming Viewing Request (Redis Slot-Locked)</h2>
+-      <div class="reqs">${reqs || '<p class="empty">No viewing requests right now.</p>'}</div></section>
++  return `${notice}${err("dash")}
++    <section class="panel"><h2>Incoming Viewing Request (Redis Slot-Locked)</h2><div class="reqs">${reqBody}</div></section>
+     <section class="panel"><div class="ph"><h2>My Properties</h2>
+       <div class="seg" role="tablist" aria-label="Property status">${tabs.map(t =>
+         `<button role="tab" data-tab="${t}" aria-selected="${state.tab === t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div></div>
+       <div class="props">${props}</div></section>`;
+ }
+ 
++async function loadDashboard() {
++  state.loading = true; state.loaded = true; render();
++  const ids = mine.get();
++  const results = await Promise.allSettled(ids.map(id => api.listings.get(id)));
++  state.props = results.map((r, i) => r.status === "fulfilled" ? api.normalize.listing(r.value, ids[i]) : null).filter(Boolean);
++
++  const path = C.ENDPOINTS.landlordBookings;
++  if (!path) {
++    state.requests = [];
++    state.requestsNote = "Viewing requests will appear here once the server provides a list endpoint.";
++  } else {
++    try {
++      const rows = api.asList(await api.request(path), "bookings");
++      state.requests = rows.map(b => ({
++        id: api.idOf(b), status: "pending",
++        name: b.tenant_name || (b.tenant && b.tenant.name) || "Tenant",
++        flat: b.listing_title || (b.listing && b.listing.title) || "",
++        when: b.slot_label || b.scheduled_at || "",
++        secs: b.expires_at ? Math.max(0, Math.floor((new Date(b.expires_at) - Date.now()) / 1000)) : null
++      }));
++      state.requestsNote = "";
++    } catch (e) { state.requests = []; state.requestsNote = e.message; }
++  }
++  state.loading = false; render();
++}
++
+ /* ---------- Router ---------- */
+ function render() {
+   const route = (location.hash.replace("#/", "") || "kyc");
+@@ -180,15 +214,20 @@ function render() {
+   if (key !== render.last) { render.last = key; app.classList.remove("enter"); void app.offsetWidth; app.classList.add("enter"); }
+ }
+ const go = h => { if (location.hash === h) render(); else location.hash = h; };
+-window.addEventListener("hashchange", () => { state.errors = {}; render(); window.scrollTo(0, 0); });
++window.addEventListener("hashchange", () => {
++  state.errors = {}; window.scrollTo(0, 0);
++  if (location.hash === "#/dashboard" && !state.loading) loadDashboard(); else render();
++});
+ 
+ /* ---------- Validation ---------- */
+ function validateStep1() {
+   const d = state.draft, e = {};
+   if (!d.title.trim()) e.title = "Enter a property name or title.";
++  if (!d.type) e.type = "Choose a property type.";
+   if (!d.hood.trim()) e.hood = "Enter the neighbourhood.";
+-  if (d.photos.length < MIN_PHOTOS) e.photos = `Add at least ${MIN_PHOTOS} photos (${d.photos.length} added).`;
+-  if (!d.video) e.video = "A walkthrough video is required.";
++  if (!d.address.trim()) e.address = "Enter the street address.";
++  if (d.photos.length < MIN_PHOTOS) e.photos = `Add at least ${MIN_PHOTOS} photo${MIN_PHOTOS > 1 ? "s" : ""}.`;
++  if (C.FEATURES.videoUpload && !d.video) e.video = "A walkthrough video is required.";
+   return e;
+ }
+ function validateStep2() {
+@@ -201,66 +240,126 @@ function validateStep2() {
+   return e;
+ }
+ 
++/* ---------- Server actions ---------- */
++async function submitKyc() {
++  const k = state.kyc;
++  if (k.submitted) { state.step = 1; return go("#/listing"); }
++  if (!k.id || !k.proof) { state.errors = { kyc: "Choose both documents before continuing." }; return render(); }
++  state.busy = true; state.errors = {}; render();
++  try {
++    await api.landlord.submitVerification({ govId: k.id, ownershipProof: k.proof });
++    k.submitted = true; say("Documents submitted for review");
++    state.busy = false; state.step = 1; go("#/listing");
++  } catch (e) { state.busy = false; state.errors = { kyc: e.message }; render(); }
++}
++
++async function publish() {
++  const d = state.draft;
++  if (!d.slots.some(s => s.on)) { state.errors = { slots: "Choose at least one viewing slot." }; return render(); }
++  state.busy = true; state.errors = {}; render();
++  try {
++    if (!d.imageUrls) {
++      const up = await api.uploads.listingImages(d.photos.map(p => p.file));
++      d.imageUrls = api.asList(up, "images").map(i => ({ url: i.url }));
++    }
++    const cost = (type, amount) => ({ type, amount_ngn: Number(amount) });
++    const items = [cost("annual_rent", d.costs.rent)];
++    if (!d.none.service && +d.costs.service > 0) items.push(cost("service_charge", d.costs.service));
++    if (!d.none.caution && +d.costs.caution > 0) items.push(cost("caution_fee", d.costs.caution));
++    if (+d.costs.legal > 0) items.push(cost("legal_fee", d.costs.legal));
++
++    const created = await api.listings.create({
++      title: d.title.trim(), property_type: d.type, neighbourhood_id: d.hood.trim(),
++      address_text: d.address.trim(), cost_items: items, images: d.imageUrls
++    });
++    const id = api.idOf(created && created.listing || created);
++    if (id) mine.add(id);
++
++    let warn = "";
++    if (id) {
++      try {
++        await api.slots.create(id, d.slots.filter(s => s.on).map(s => ({ day: s.day, start_time: s.start, end_time: s.end })));
++      } catch (e) { warn = ` Viewing slots were not saved: ${e.message}`; }
++    }
++    state.notice = `“${d.title.trim()}” was submitted for admin review.${warn}`; say(state.notice);
++    state.draft = { ...d, title: "", type: "", hood: "", address: "", photos: [], imageUrls: null, video: null,
++      costs: { rent: "", service: "", caution: "", legal: "0" }, none: { service: false, caution: false } };
++    state.busy = false; state.step = 1; state.tab = "draft"; state.loaded = false; go("#/dashboard");
++  } catch (e) { state.busy = false; state.errors = { publish: e.message }; render(); }
++}
++
++async function markLet(id) {
++  const p = state.props.find(p => String(p.id) === String(id)); if (!p) return;
++  state.busy = true; render();
++  try { await api.listings.setStatus(id, "rented"); p.status = "rented"; state.notice = ""; say(`${p.name} marked as let`); }
++  catch (e) { state.errors = { dash: e.message }; }
++  state.busy = false; render();
++}
++
++async function answerRequest(id, accept) {
++  const r = state.requests.find(r => String(r.id) === String(id)); if (!r) return;
++  try { await api.bookings.update(id, accept ? "confirmed" : "declined"); r.status = accept ? "accepted" : "declined"; say(`Viewing request ${r.status}`); }
++  catch (e) { state.errors = { dash: e.message }; }
++  render();
++}
++
+ /* ---------- Events ---------- */
+ document.addEventListener("click", ev => {
+-  const t = ev.target.closest("button"); if (!t) return;
++  const t = ev.target.closest("button"); if (!t || t.disabled) return;
+   const d = state.draft, ds = t.dataset;
+-
+-  if (t.id === "kycNext") { state.step = 1; go("#/listing"); }
++  if (t.id === "kycNext") submitKyc();
+   else if (t.id === "next1") { state.errors = validateStep1(); if (Object.keys(state.errors).length) return render(); state.step = 2; render(); window.scrollTo(0, 0); }
+   else if (t.id === "next2") { state.errors = validateStep2(); if (Object.keys(state.errors).length) return render(); state.step = 3; render(); window.scrollTo(0, 0); }
+   else if (t.id === "back") { state.step--; state.errors = {}; render(); }
+-  else if (t.id === "publish") {
+-    if (!d.slots.some(s => s.on)) { state.errors = { slots: "Choose at least one viewing slot." }; return render(); }
+-    state.props.unshift({ id: Date.now(), name: d.title.trim(), hood: d.hood.trim(), total: total(), status: "live" });
+-    state.notice = `“${d.title.trim()}” is now live.`; say(state.notice);
+-    state.draft = { ...d, title: "", hood: "", photos: [], costs: { rent: "", service: "", caution: "", legal: "0" }, none: { service: false, caution: false } };
+-    state.step = 1; state.tab = "live"; go("#/dashboard");
+-  }
+-  else if (ds.rm !== undefined) { d.photos.splice(+ds.rm, 1); render(); }
+-  else if (ds.acc) { setReq(+ds.acc, "accepted"); }
+-  else if (ds.dec) { setReq(+ds.dec, "declined"); }
++  else if (t.id === "publish") publish();
++  else if (ds.rm !== undefined) { URL.revokeObjectURL(d.photos[+ds.rm].url); d.photos.splice(+ds.rm, 1); d.imageUrls = null; render(); }
++  else if (ds.acc) answerRequest(ds.acc, true);
++  else if (ds.dec) answerRequest(ds.dec, false);
+   else if (ds.tab) { state.tab = ds.tab; render(); }
+-  else if (ds.let) { const p = state.props.find(p => p.id === +ds.let); p.status = "let"; say(`${p.name} marked as let`); render(); }
++  else if (ds.let) markLet(ds.let);
+ });
+ 
+-function setReq(id, status) {
+-  state.requests.find(r => r.id === id).status = status;
+-  say(`Viewing request ${status}`); render();
+-}
+-
+ document.addEventListener("input", ev => {
+   const t = ev.target, d = state.draft;
+   if (t.id === "title") d.title = t.value;
+   else if (t.id === "hood") d.hood = t.value;
++  else if (t.id === "address") d.address = t.value;
+   else if (t.dataset.cost) { d.costs[t.dataset.cost] = t.value; $("#total").textContent = naira(total()); }
+ });
+ 
+ document.addEventListener("change", ev => {
+   const t = ev.target, d = state.draft;
+-  if (t.dataset.kyc && t.files[0]) { state.kyc[t.dataset.kyc].name = t.files[0].name; render(); }
++  if (t.dataset.kyc && t.files[0]) { state.kyc[t.dataset.kyc] = t.files[0]; state.errors = {}; render(); }
++  else if (t.id === "type") d.type = t.value;
+   else if (t.id === "photos") {
+-    [...t.files].slice(0, MAX_PHOTOS - d.photos.length).forEach(f => d.photos.push({ name: f.name, url: URL.createObjectURL(f) }));
++    const problems = [];
++    [...t.files].forEach(f => {
++      if (d.photos.length >= MAX_PHOTOS) { problems.push(`Only ${MAX_PHOTOS} photos are allowed.`); return; }
++      if (!PHOTO_TYPES.includes(f.type)) { problems.push(`${f.name}: only JPEG and PNG are allowed.`); return; }
++      if (f.size > MAX_BYTES) { problems.push(`${f.name}: larger than 5MB.`); return; }
++      d.photos.push({ file: f, url: URL.createObjectURL(f) });
++    });
++    d.imageUrls = null; state.errors = problems.length ? { photos: [...new Set(problems)].join(" ") } : {};
+     render();
+   }
+-  else if (t.id === "video" && t.files[0]) {
+-    d.video = { name: `${t.files[0].name} (${(t.files[0].size / 1048576).toFixed(1)}MB)` }; render();
+-  }
++  else if (t.id === "video" && t.files[0]) { d.video = t.files[0]; render(); }
+   else if (t.dataset.none) { d.none[t.dataset.none] = t.checked; render(); }
+   else if (t.dataset.slot) { d.slots[+t.dataset.slot].on = t.checked; render(); }
+ });
+ 
+-/* Countdown: updates the text in place; flips to EXPIRED at zero */
++/* Countdown for requests that carry an expiry: updates text in place, flips to EXPIRED at zero */
+ setInterval(() => {
+   let expired = false;
+   state.requests.forEach(r => {
+-    if (r.status !== "pending") return;
++    if (r.status !== "pending" || r.secs == null) return;
+     r.secs = Math.max(0, r.secs - 1);
+     const el = document.querySelector(`[data-timer="${r.id}"]`);
+     if (el) el.textContent = hms(r.secs);
+     if (r.secs === 0) { r.status = "expired"; expired = true; }
+   });
+-  if (expired && (location.hash === "#/dashboard")) render();
++  if (expired && location.hash === "#/dashboard") render();
+ }, 1000);
+ 
+-if (!location.hash) location.hash = "#/kyc"; else render();
++if (!location.hash) location.hash = "#/kyc";
++else if (location.hash === "#/dashboard") loadDashboard();
++else render();
+diff --git a/shared/api.js b/shared/api.js
+new file mode 100644
+index 0000000..667bc44
+--- /dev/null
++++ b/shared/api.js
+@@ -0,0 +1,134 @@
++/* The ONLY file that calls fetch(). Pages import window.RD_API and never build URLs themselves. */
++(function () {
++  const C = window.RD_CONFIG;
++  const KEYS = { token: "rd_token", admin: "rd_admin_key" };
++  const ss = {
++    get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
++    set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* storage blocked */ } },
++    del(k) { try { sessionStorage.removeItem(k); } catch { /* ignore */ } }
++  };
++
++  class ApiError extends Error {
++    constructor(message, status, body) { super(message); this.name = "ApiError"; this.status = status; this.body = body; }
++  }
++
++  async function request(path, { method = "GET", query, json, form, admin = false } = {}) {
++    const url = new URL(C.API_BASE + path);
++    Object.entries(query || {}).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, v); });
++
++    const headers = { Accept: "application/json" };
++    const token = ss.get(KEYS.token);
++    if (token) headers.Authorization = "Bearer " + token;
++    if (admin) headers["x-admin-key"] = ss.get(KEYS.admin) || "";
++    let body;
++    if (form) body = form;                       // browser sets the multipart boundary itself
++    else if (json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
++
++    const ctl = new AbortController();
++    const timer = setTimeout(() => ctl.abort(), C.TIMEOUT_MS);
++    let res;
++    try {
++      res = await fetch(url, { method, headers, body, signal: ctl.signal });
++    } catch (e) {
++      throw new ApiError(e.name === "AbortError"
++        ? "The server took too long to respond. It may be waking up, so please try again."
++        : "Cannot reach the server. Check your connection and try again.", 0);
++    } finally { clearTimeout(timer); }
++
++    let payload = null;
++    try { payload = await res.json(); } catch { /* non-JSON body */ }
++    if (!res.ok || (payload && payload.status === "error")) {
++      throw new ApiError((payload && payload.message) || `Request failed (${res.status})`, res.status, payload);
++    }
++    return payload && payload.data !== undefined ? payload.data : payload;
++  }
++
++  /* ----- helpers for the (still loosely documented) response shapes ----- */
++  const idOf = o => o && (o.id || o._id || o.listing_id || o.verification_id || o.report_id || o.booking_id);
++  const asList = (data, ...keys) => {
++    if (Array.isArray(data)) return data;
++    for (const k of [...keys, "items", "results", "data"]) if (data && Array.isArray(data[k])) return data[k];
++    return [];
++  };
++  const fileUrl = u => !u ? "" : /^https?:/i.test(u) ? u : C.FILE_BASE + (u.startsWith("/") ? u : "/" + u);
++  const sum = items => (items || []).reduce((t, i) => t + (Number(i.amount_ngn) || 0), 0);
++
++  function normalizeListing(raw, fallbackId) {
++    const l = (raw && raw.listing) || raw || {};
++    const hood = l.neighbourhood_name || (l.neighbourhood && (l.neighbourhood.name || l.neighbourhood)) || l.neighbourhood_id || "";
++    return {
++      id: idOf(l) || fallbackId,
++      name: l.title || "Untitled listing",
++      hood: typeof hood === "string" ? hood : "",
++      total: l.total_move_in_cost_ngn || l.total_move_in_ngn || l.total_cost_ngn || sum(l.cost_items),
++      status: l.status || "pending_moderation"
++    };
++  }
++
++  const api = {
++    ApiError, idOf, asList, fileUrl,
++    normalize: { listing: normalizeListing },
++    request,
++
++    setToken: t => ss.set(KEYS.token, t),
++    clearToken: () => ss.del(KEYS.token),
++    setAdminKey: k => ss.set(KEYS.admin, k),
++    clearAdminKey: () => ss.del(KEYS.admin),
++    hasAdminKey: () => !!ss.get(KEYS.admin),
++
++    listings: {
++      search: q => request("/listings", { query: q }),   // max_total, property_type, neighbourhood_id, sort, page
++      get: id => request(`/listings/${encodeURIComponent(id)}`),
++      create: payload => request("/listings", { method: "POST", json: payload }),
++      setStatus: (id, status) => request(`/listings/${encodeURIComponent(id)}/status`, { method: "PATCH", json: { status } })
++    },
++    uploads: {
++      listingImages(files) {                              // 1-6 files, JPEG/PNG, 5MB each
++        const form = new FormData();
++        files.forEach(f => form.append("images", f));
++        return request("/uploads/listing-images", { method: "POST", form });
++      }
++    },
++    landlord: {
++      submitVerification({ govId, ownershipProof }) {
++        const form = new FormData();
++        form.append("gov_id", govId);
++        form.append("ownership_proof", ownershipProof);
++        return request("/landlords/verifications", { method: "POST", form });
++      }
++    },
++    slots: {
++      list: id => request(`/listings/${encodeURIComponent(id)}/slots`),
++      create: (id, slots) => request(`/listings/${encodeURIComponent(id)}/slots`, { method: "POST", json: { slots } })
++    },
++    bookings: {
++      create: body => request("/bookings", { method: "POST", json: body }),
++      update: (id, status) => request(`/bookings/${encodeURIComponent(id)}`, { method: "PATCH", json: { status } }),
++      feedback: (id, body) => request(`/bookings/${encodeURIComponent(id)}/feedback`, { method: "POST", json: body })
++    },
++    messages: {
++      send: body => request("/messages", { method: "POST", json: body }),
++      thread: (me, withId) => request("/messages", { query: { me, with: withId } })
++    },
++    reviews: {
++      verifyTenancy: body => request("/tenancies/verify", { method: "POST", json: body }),
++      create: body => request("/reviews", { method: "POST", json: body }),
++      respond: (id, body) => request(`/reviews/${encodeURIComponent(id)}/responses`, { method: "POST", json: body }),
++      forListing: id => request(`/listings/${encodeURIComponent(id)}/reviews`)
++    },
++    reports: { create: body => request("/reports", { method: "POST", json: body }) },
++
++    admin: {
++      verifications: () => request("/admin/verifications", { admin: true }),
++      reviewVerification: (id, status, reason) =>
++        request(`/admin/verifications/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: reason ? { status, reason } : { status } }),
++      setListingStatus: (id, status) =>
++        request(`/admin/listings/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { status } }),
++      reports: () => request("/admin/reports", { admin: true }),
++      updateReport: (id, status) =>
++        request(`/admin/reports/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { status } }),
++      analytics: () => request("/admin/analytics", { admin: true })
++    }
++  };
++  window.RD_API = api;
++})();
+diff --git a/shared/config.js b/shared/config.js
+new file mode 100644
+index 0000000..fb1d55e
+--- /dev/null
++++ b/shared/config.js
+@@ -0,0 +1,24 @@
++/* One place to change backend settings. Loaded before api.js on every page that talks to the API. */
++window.RD_CONFIG = {
++  API_BASE: "https://rent-direct-backend.onrender.com/v1",
++  FILE_BASE: "https://rent-direct-backend.onrender.com",   // photos come back as /uploads/... paths
++  TIMEOUT_MS: 45000,                                        // Render free tier can take ~30s to wake up
++
++  // Values accepted by POST /listings -> property_type. CONFIRM with the backend team.
++  PROPERTY_TYPES: [
++    ["self_contain", "Self-contain"],
++    ["mini_flat", "Mini-flat (1-bedroom)"],
++    ["2_bed", "2-bedroom flat"],
++    ["3_bed", "3-bedroom flat"]
++  ],
++
++  // Endpoints the backend has NOT provided yet. Set a path (e.g. "/landlords/me/bookings")
++  // and the matching screen starts using it. While null, that screen shows an explanatory note.
++  ENDPOINTS: {
++    landlordBookings: null,   // list of viewing requests for the logged-in landlord
++    adminReviews: null        // queue of reviews waiting for approval ("Review Proof" tab)
++  },
++  FEATURES: {
++    videoUpload: false        // no walkthrough-video endpoint yet
++  }
++};
+-- 
+2.43.0
+
