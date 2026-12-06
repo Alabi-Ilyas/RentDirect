@@ -19,6 +19,6 @@ window.RD_CONFIG = {
     adminReviews: null        // GET queue endpoint; PATCH moderation routes are available
   },
   FEATURES: {
-    videoUpload: false        // no walkthrough-video endpoint yet
+    videoUpload: true         // POST /uploads/walkthrough-video is available
   }
 };

@@ -12,7 +12,7 @@
     constructor(message, status, body) { super(message); this.name = "ApiError"; this.status = status; this.body = body; }
   }
 
-  async function request(path, { method = "GET", query, json, form, admin = false } = {}) {
+  async function request(path, { method = "GET", query, json, form, admin = false, timeoutMs = C.TIMEOUT_MS } = {}) {
     const url = new URL(C.API_BASE + path);
     Object.entries(query || {}).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, v); });
 
@@ -25,7 +25,7 @@
     else if (json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
 
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), C.TIMEOUT_MS);
+    const timer = setTimeout(() => ctl.abort(), timeoutMs);
     let res;
     try {
       res = await fetch(url, { method, headers, body, signal: ctl.signal });
@@ -44,7 +44,7 @@
   }
 
   /* ----- helpers for the (still loosely documented) response shapes ----- */
-  const idOf = o => o && (o.id || o._id || o.listing_id || o.verification_id || o.report_id || o.booking_id);
+  const idOf = o => o && (o.id || o._id || o.listing_id || o.verification_id || o.tenancy_id || o.review_id || o.report_id || o.booking_id || o.slot_id);
   const asList = (data, ...keys) => {
     if (Array.isArray(data)) return data;
     for (const k of [...keys, "items", "results", "data"]) if (data && Array.isArray(data[k])) return data[k];
@@ -87,13 +87,19 @@
         const form = new FormData();
         files.forEach(f => form.append("images", f));
         return request("/uploads/listing-images", { method: "POST", form });
+      },
+      walkthroughVideo(file) {
+        const form = new FormData();
+        form.append("video", file);
+        return request("/uploads/walkthrough-video", { method: "POST", form, timeoutMs: 240000 });
       }
     },
     landlord: {
-      submitVerification({ govId, ownershipProof }) {
+      submitVerification({ govId, ownershipProof, landlordId }) {
         const form = new FormData();
         form.append("gov_id", govId);
         form.append("ownership_proof", ownershipProof);
+        form.append("landlord_id", landlordId);
         return request("/landlords/verifications", { method: "POST", form });
       }
     },
@@ -120,8 +126,8 @@
 
     admin: {
       verifications: () => request("/admin/verifications", { admin: true, query: { status: "pending" } }),
-      reviewVerification: (id, action) =>
-        request(`/admin/verifications/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { action } }),
+      reviewVerification: (id, action, note) =>
+        request(`/admin/verifications/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: note ? { action, note } : { action } }),
       setListingAction: (id, action) =>
         request(`/admin/listings/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { action } }),
       reports: () => request("/admin/reports", { admin: true, query: { status: "open" } }),

@@ -5,8 +5,14 @@ const state = {
   tab: "kyc", loading: false, error: "",
   kyc: [], flags: [], reviews: [], reviewsNote: "",
   rejecting: null, busyId: null, done: {}, rowErr: {},
+  listingNotice: "", listingError: "", listingBusy: false, listingId: "",
   metrics: null, metricsErr: "", metricsLoading: false
 };
+const REJECT_REASONS = [
+  "Government ID is expired or unreadable",
+  "Ownership document is missing or invalid",
+  "Landlord name does not match the submitted documents"
+];
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const tick = '<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 22l9 10L34 6"/></svg>';
@@ -82,7 +88,7 @@ const open = () => ({ kyc: state.kyc.filter(x => !state.done[x.id]).length, proo
 
 function renderTabs() {
   const n = open();
-  const items = [["kyc", "1. Landlord KYC", n.kyc], ["proof", "2. Review Proof", n.proof], ["flags", "3. Fraud Flags", n.flags]];
+  const items = [["kyc", "1. Landlord KYC", n.kyc], ["proof", "2. Review Proof", n.proof], ["flags", "3. Fraud Flags", n.flags], ["listings", "4. Listing Actions", ""]];
   $("#tabs").innerHTML = items.map(([id, label, c]) =>
     `<button class="tab" role="tab" data-tab="${id}" aria-selected="${state.tab === id}">${label} (${c})</button>`).join("");
 }
@@ -102,7 +108,9 @@ function kycView(k) {
       <button class="btn btn-green" data-approve="${esc(k.id)}" ${busy ? 'disabled aria-busy="true"' : ""}>${busy ? "Saving…" : "Approve Landlord KYC"}</button>
     </div>
     ${rejecting ? `<div class="reject-panel">
-      <p>Reject this landlord verification?</p><button class="btn" data-confirm="${esc(k.id)}" ${busy ? "disabled" : ""}>Confirm Rejection</button></div>` : ""}`;
+      <label for="reason">Rejection note</label>
+      <select id="reason"><option value="">Choose a reason</option>${REJECT_REASONS.map(r => `<option>${esc(r)}</option>`).join("")}</select>
+      <p class="err" id="err"></p><button class="btn" data-confirm="${esc(k.id)}" ${busy ? "disabled" : ""}>Confirm Rejection</button></div>` : ""}`;
   const m = k.match != null && k.match !== "" ? `${String(k.match).replace(/%$/, "")}% Match` : "";
   return `<article class="item">
     <p class="who">${esc(k.name)}</p>
@@ -139,6 +147,12 @@ function render() {
       ? state.reviews.map(r => `<div class="case proof"><h2>Reviewer: ${esc(r.reviewer)} (Property: ${esc(r.property)})</h2><p class="quote">“${esc(r.text)}”</p>
           <div class="stack"><button class="btn btn-green" data-proof="approve" data-id="${esc(r.id)}">Approve</button><button class="btn btn-soft" data-proof="reject" data-id="${esc(r.id)}">Reject</button></div></div>`).join("")
       : empty(state.reviewsNote || "No reviews waiting.");
+    else if (state.tab === "listings") html = `${state.listingNotice ? `<p class="result ok">${esc(state.listingNotice)}</p>` : ""}${state.listingError ? `<p class="err">${esc(state.listingError)}</p>` : ""}
+      <div class="item"><h2>Approve or suspend a listing by ID</h2>
+        <p class="note">The backend provides listing actions but no pending-listings queue endpoint. Enter the listing ID shown on the landlord dashboard.</p>
+        <label for="listingId">Listing ID</label><input id="listingId" type="text" value="${esc(state.listingId)}" autocomplete="off" />
+        <label for="listingActionSelect">Action</label><select id="listingActionSelect"><option value="approve">Approve</option><option value="suspend">Suspend</option></select>
+        <button class="btn btn-green" id="applyListingAction" ${state.listingBusy ? "disabled" : ""}>${state.listingBusy ? "Saving…" : "Apply listing action"}</button></div>`;
     else html = err + (state.flags.length ? state.flags.map(flagView).join("") : empty("No flagged listings."));
   }
   $("#panel").innerHTML = html;
@@ -190,8 +204,10 @@ async function approve(id) {
   state.busyId = null; render();
 }
 async function confirmReject(id) {
+  const reason = $("#reason").value;
+  if (!reason) { $("#err").textContent = "Choose a reason before confirming."; return; }
   state.busyId = id; state.rowErr[id] = ""; render();
-  try { await api.admin.reviewVerification(id, "reject"); state.done[id] = "rejected"; state.rejecting = null; say("Landlord KYC rejected"); }
+  try { await api.admin.reviewVerification(id, "reject", reason); state.done[id] = "rejected: " + reason; state.rejecting = null; say("Landlord KYC rejected"); }
   catch (e) { state.rowErr[id] = e.message; }
   state.busyId = null; render();
 }
@@ -224,11 +240,24 @@ async function moderateProof(id, action) {
   state.busyId = null; render();
 }
 
+async function applyListingAction() {
+  const id = state.listingId.trim(), action = $("#listingActionSelect").value;
+  if (!id) { state.listingError = "Enter a listing ID."; state.listingNotice = ""; return render(); }
+  state.listingBusy = true; state.listingError = ""; state.listingNotice = ""; render();
+  try {
+    await api.admin.setListingAction(id, action);
+    state.listingNotice = `Listing ${action === "approve" ? "approved" : "suspended"}.`;
+    say(state.listingNotice);
+  } catch (e) { state.listingError = e.message; }
+  state.listingBusy = false; render();
+}
+
 /* ---------- Events ---------- */
 document.addEventListener("click", ev => {
   const t = ev.target.closest("button"); if (!t || t.disabled) return;
   const ds = t.dataset;
   if (t.id === "gateGo") tryKey();
+  else if (t.id === "applyListingAction") applyListingAction();
   else if (t.id === "signout") lock("");
   else if (ds.view) {
     document.querySelectorAll(".views button").forEach(b => b.setAttribute("aria-selected", b === t));
@@ -244,6 +273,7 @@ document.addEventListener("click", ev => {
   else if (ds.dismiss) dismissReport(ds.dismiss);
   else if (ds.proof) moderateProof(ds.id, ds.proof);
 });
+document.addEventListener("input", ev => { if (ev.target.id === "listingId") state.listingId = ev.target.value; });
 $("#adminKey").addEventListener("keydown", e => { if (e.key === "Enter") tryKey(); });
 
 async function tryKey() {

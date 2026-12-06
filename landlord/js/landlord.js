@@ -1,6 +1,7 @@
 /* Landlord screens. All server calls go through window.RD_API (see ../shared/api.js). */
 const C = window.RD_CONFIG, api = window.RD_API;
 const MIN_PHOTOS = 1, MAX_PHOTOS = 6, MAX_BYTES = 5 * 1024 * 1024, PHOTO_TYPES = ["image/jpeg", "image/png"];
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024, VIDEO_TYPES = ["video/mp4", "video/quicktime", "video/webm"];
 
 /* The backend has no "my listings" endpoint yet, so this browser remembers the ids of listings
    it created and loads each with GET /listings/{id}. Replace with a real endpoint when it exists. */
@@ -12,9 +13,9 @@ const mine = {
 
 const state = {
   tab: "live", step: 1, notice: "", errors: {}, busy: false,
-  kyc: { id: null, proof: null, submitted: false },
+  kyc: { id: null, proof: null, landlordId: "", submitted: false },
   draft: {
-    title: "", type: "", hood: "", address: "", photos: [], video: null, imageUrls: null,
+    title: "", type: "", hood: "", address: "", photos: [], video: null, videoUrl: null, imageUrls: null,
     costs: { rent: "", service: "", caution: "", legal: "0" },
     none: { service: false, caution: false },
     slots: [
@@ -66,7 +67,10 @@ function viewKyc() {
     <div class="drops">
       ${card("id", icons.doc, "1. Valid Government ID", "NIN Slip, Nigerian Driver’s License, or International Passport")}
       ${card("proof", icons.bld, "2. Proof of Ownership / Caretaker Auth", "Title deed, tenancy agreement or caretaker authorisation letter")}
-    </div>${err("kyc")}
+    </div>
+    <div class="field"><label for="landlordId">Landlord ID</label>
+      <input type="text" id="landlordId" value="${esc(k.landlordId)}" autocomplete="off" ${k.submitted ? "disabled" : ""}>
+      <p class="note">Enter the landlord_id used by your account.</p></div>${err("kyc")}
     <button class="btn wide" id="kycNext" ${busyAttr()}>${state.busy ? "Uploading…" : "Continue to Create Draft Listing →"}</button>`;
 }
 
@@ -81,7 +85,8 @@ function viewStep1() {
   }).join("");
   const video = C.FEATURES.videoUpload
     ? `<label class="vrow"><span>${d.video ? esc(d.video.name) : "Choose a walkthrough video"}</span>${d.video ? '<span class="chip">Ready</span>' : ""}
-        <input class="vh" type="file" id="video" accept="video/*"></label>${err("video")}`
+        <input class="vh" type="file" id="video" accept=".mp4,.mov,.webm,video/mp4,video/quicktime,video/webm"></label>
+       <p class="note">MP4, MOV or WebM; maximum 50 MB.</p>${err("video")}`
     : `<div class="vrow muted-row"><span>Walkthrough video</span><span class="chip soon">Coming soon</span></div>
        <p class="note">Video upload isn’t available on the server yet, so it isn’t required for now.</p>`;
   return `
@@ -165,7 +170,7 @@ function viewDashboard() {
   }[state.tab];
   const props = state.loading ? '<p class="empty">Loading your properties…</p>'
     : list.length ? list.map(p => `
-    <div class="prop"><div><h3>${esc(p.name)}</h3><div class="m">${esc(p.hood)}</div><div class="m">Total Move-In: ${naira(p.total)}</div></div>
+    <div class="prop"><div><h3>${esc(p.name)}</h3><div class="m">${esc(p.hood)}</div><div class="m">Listing ID: ${esc(p.id)}</div><div class="m">Total Move-In: ${naira(p.total)}</div></div>
       ${tabOf(p.status) === "live" ? `<button class="letbtn" data-let="${esc(p.id)}" ${busyAttr()}>Mark as “Let” (Rented)</button>` : ""}</div>`).join("")
     : `<p class="empty">${emptyText}</p>`;
   const notice = state.notice ? `<p class="notice" role="status">${esc(state.notice)}</p>` : "";
@@ -228,6 +233,8 @@ function validateStep1() {
   if (!d.address.trim()) e.address = "Enter the street address.";
   if (d.photos.length < MIN_PHOTOS) e.photos = `Add at least ${MIN_PHOTOS} photo${MIN_PHOTOS > 1 ? "s" : ""}.`;
   if (C.FEATURES.videoUpload && !d.video) e.video = "A walkthrough video is required.";
+  if (d.video && !VIDEO_TYPES.includes(d.video.type)) e.video = "Choose an MP4, MOV or WebM video.";
+  if (d.video && d.video.size > MAX_VIDEO_BYTES) e.video = "Video must be 50 MB or smaller.";
   return e;
 }
 function validateStep2() {
@@ -244,10 +251,10 @@ function validateStep2() {
 async function submitKyc() {
   const k = state.kyc;
   if (k.submitted) { state.step = 1; return go("#/listing"); }
-  if (!k.id || !k.proof) { state.errors = { kyc: "Choose both documents before continuing." }; return render(); }
+  if (!k.landlordId.trim() || !k.id || !k.proof) { state.errors = { kyc: "Enter the landlord ID and choose both documents before continuing." }; return render(); }
   state.busy = true; state.errors = {}; render();
   try {
-    await api.landlord.submitVerification({ govId: k.id, ownershipProof: k.proof });
+    await api.landlord.submitVerification({ govId: k.id, ownershipProof: k.proof, landlordId: k.landlordId.trim() });
     k.submitted = true; say("Documents submitted for review");
     state.busy = false; state.step = 1; go("#/listing");
   } catch (e) { state.busy = false; state.errors = { kyc: e.message }; render(); }
@@ -262,6 +269,11 @@ async function publish() {
       const up = await api.uploads.listingImages(d.photos.map(p => p.file));
       d.imageUrls = api.asList(up, "images").map(i => ({ url: i.url }));
     }
+    if (d.video && !d.videoUrl) {
+      const uploaded = await api.uploads.walkthroughVideo(d.video);
+      d.videoUrl = uploaded && uploaded.video && uploaded.video.url || uploaded && uploaded.url;
+      if (!d.videoUrl) throw new Error("Video uploaded, but the server did not return data.video.url.");
+    }
     const cost = (type, amount) => ({ type, amount_ngn: Number(amount) });
     const items = [cost("annual_rent", d.costs.rent)];
     if (!d.none.service && +d.costs.service > 0) items.push(cost("service_charge", d.costs.service));
@@ -270,7 +282,8 @@ async function publish() {
 
     const created = await api.listings.create({
       title: d.title.trim(), property_type: d.type, neighbourhood_id: d.hood.trim(),
-      address_text: d.address.trim(), cost_items: items, images: d.imageUrls
+      address_text: d.address.trim(), cost_items: items, images: d.imageUrls,
+      ...(d.videoUrl ? { video_url: d.videoUrl } : {})
     });
     const id = api.idOf(created && created.listing || created);
     if (id) mine.add(id);
@@ -323,6 +336,7 @@ document.addEventListener("input", ev => {
   const t = ev.target, d = state.draft;
   if (t.id === "title") d.title = t.value;
   else if (t.id === "hood") d.hood = t.value;
+  else if (t.id === "landlordId") state.kyc.landlordId = t.value;
   else if (t.id === "address") d.address = t.value;
   else if (t.dataset.cost) { d.costs[t.dataset.cost] = t.value; $("#total").textContent = naira(total()); }
 });
@@ -342,7 +356,12 @@ document.addEventListener("change", ev => {
     d.imageUrls = null; state.errors = problems.length ? { photos: [...new Set(problems)].join(" ") } : {};
     render();
   }
-  else if (t.id === "video" && t.files[0]) { d.video = t.files[0]; render(); }
+  else if (t.id === "video" && t.files[0]) {
+    const f = t.files[0];
+    if (!VIDEO_TYPES.includes(f.type)) { state.errors = { video: "Choose an MP4, MOV or WebM video." }; return render(); }
+    if (f.size > MAX_VIDEO_BYTES) { state.errors = { video: "Video must be 50 MB or smaller." }; return render(); }
+    d.video = f; d.videoUrl = null; state.errors = {}; render();
+  }
   else if (t.dataset.none) { d.none[t.dataset.none] = t.checked; render(); }
   else if (t.dataset.slot) { d.slots[+t.dataset.slot].on = t.checked; render(); }
 });
