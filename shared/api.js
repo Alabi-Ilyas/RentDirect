@@ -89,8 +89,8 @@
     hasAdminKey: () => !!(ss.get(KEYS.admin) || ss.get(KEYS.adminToken)),
 
     auth: {
-      sendOtp: phone => request("/auth/send-otp", { method: "POST", json: { phone } }),
-      verifyOtp: ({ phone, code, name, role }) => request("/auth/verify-otp", { method: "POST", json: { phone, code, name, role } })
+      sendOtp: email => request("/auth/send-otp", { method: "POST", json: { email } }),
+      verifyOtp: ({ email, code, name, role }) => request("/auth/verify-otp", { method: "POST", json: { email, code, name, role } })
     },
     listings: {
       search: q => request("/listings", { query: q, auth: false }),   // public active listings

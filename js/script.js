@@ -11,8 +11,8 @@ let selectedRole = document.querySelector(".role-card.active").dataset.role;
 
 /* ---------- Role selection ---------- */
 function applyRole() {
-  contactLabel.textContent = "Phone Number";
-  contactInput.setAttribute("inputmode", "tel");
+  contactLabel.textContent = "Email address";
+  contactInput.setAttribute("inputmode", "email");
   clearError();
 }
 
@@ -30,10 +30,8 @@ roleCards.forEach((card) => {
 });
 
 /* ---------- Validation ---------- */
-function isValidPhone(value) {
-  const digits = value.replace(/[\s\-()]/g, "");
-  // Nigerian formats: +234XXXXXXXXXX, 234XXXXXXXXXX, 0XXXXXXXXXX
-  return /^(\+?234|0)\d{10}$/.test(digits);
+function isValidEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
 function showError(message) {
@@ -49,12 +47,8 @@ function clearError() {
 
 contactInput.addEventListener("input", clearError);
 
-function normalizePhone(value) {
-  const digits = value.replace(/[\s\-()]/g, "");
-  if (digits.startsWith("+")) return digits;
-  if (digits.startsWith("234")) return "+" + digits;
-  if (digits.startsWith("0")) return "+234" + digits.slice(1);
-  return digits;
+function normalizeEmail(value) {
+  return value.trim().toLowerCase();
 }
 
 function otpError(error, action) {
@@ -67,16 +61,15 @@ function otpError(error, action) {
 /* ---------- Send OTP ---------- */
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  const value = contactInput.value.trim();
-  const phone = normalizePhone(value);
+  const value = normalizeEmail(contactInput.value);
 
   if (!value) {
-    showError("Enter your phone number.");
+    showError("Enter your email address.");
     return;
   }
 
-  if (!isValidPhone(value)) {
-    showError("Enter a valid Nigerian phone number (e.g. +234 803 456 7890).");
+  if (!isValidEmail(value)) {
+    showError("Enter a valid email address (e.g. name@example.com).");
     return;
   }
 
@@ -84,7 +77,7 @@ form.addEventListener("submit", async (event) => {
   otpBtn.disabled = true;
   otpText.textContent = "Sending...";
 
-  try { await RD_API.auth.sendOtp(phone); openOtpModal(phone); }
+  try { await RD_API.auth.sendOtp(value); openOtpModal(value); }
   catch (error) { showError(otpError(error, "send the code")); }
   finally { otpBtn.disabled = false; otpText.textContent = "Send 6-Digit OTP"; }
 });
@@ -144,13 +137,13 @@ function setOtpMessage(message, type) {
 }
 
 function openOtpModal(contact) {
-  subText.textContent = "Enter the 6-digit SMS code sent to";
+  subText.textContent = "Enter the 6-digit email code sent to";
   sentTo.textContent = contact;
-  resendBtn.textContent = "Resend SMS";
+  resendBtn.textContent = "Resend email";
   otpInput.value = "";
   const remembered = RD_API.getUser();
   const rememberedName = remembered && (remembered.name || remembered.full_name);
-  const returningUser = rememberedName && normalizePhone(remembered.phone || "") === contact;
+  const returningUser = rememberedName && normalizeEmail(remembered.email || "") === contact;
   displayName.value = returningUser ? rememberedName : "";
   nameSection.hidden = Boolean(returningUser);
   setOtpMessage("");
@@ -199,14 +192,20 @@ otpForm.addEventListener("submit", async (event) => {
   verifyBtn.textContent = "Verifying...";
 
   try {
-    const result = await RD_API.auth.verifyOtp({ phone: sentTo.textContent, code: otpInput.value, name: displayName.value.trim(), role: selectedRole });
+    const result = await RD_API.auth.verifyOtp({ email: sentTo.textContent, code: otpInput.value, name: displayName.value.trim(), role: selectedRole });
     if (!result || !result.token) throw new Error("The server did not return a login token.");
+    const accountRole = result.user && String(result.user.role || "").toLowerCase();
+    if (accountRole && accountRole !== selectedRole) {
+      RD_API.clearToken();
+      throw new Error(`This account is registered as a ${accountRole}. Select that role and request a new code.`);
+    }
     RD_API.setToken(result.token);
-    RD_API.setUser(result.user || { name: displayName.value.trim(), phone: sentTo.textContent, role: selectedRole });
+    RD_API.setUser(result.user || { name: displayName.value.trim(), email: sentTo.textContent, role: selectedRole });
     closeOtpModal();
-    window.location.href = selectedRole === "landlord"
+    const destinationRole = accountRole || selectedRole;
+    window.location.href = destinationRole === "landlord"
       ? "landlord/index.html#/dashboard"
-      : `tenant/listings.html?role=${selectedRole}`;
+      : "tenant/listings.html";
   } catch (error) { setOtpMessage(otpError(error, "verify the code"), "error"); }
   finally { verifyBtn.disabled = false; verifyBtn.textContent = "Verify & Continue"; }
 });

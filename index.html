@@ -45,8 +45,8 @@
         </button>
       </div>
 
-      <label class="label" for="contact" id="contactLabel">Phone Number</label>
-      <input type="text" id="contact" name="contact" placeholder="+234 803 456 7890" autocomplete="username" />
+      <label class="label" for="contact" id="contactLabel">Email address</label>
+      <input type="email" id="contact" name="contact" placeholder="name@example.com" autocomplete="email" />
       <p class="error" id="error" role="alert" hidden></p>
 
       <button type="submit" class="cta" id="otpBtn">
@@ -78,8 +78,8 @@
         </svg>
       </button>
 
-      <h3 id="otpTitle">Verify your phone number</h3>
-      <p class="modal-sub"><span id="subText">We sent a 6-digit SMS code to</span><br /><span id="sentTo">+234 803 456 7890</span></p>
+      <h3 id="otpTitle">Verify your email</h3>
+      <p class="modal-sub"><span id="subText">We sent a 6-digit code to</span><br /><span id="sentTo">name@example.com</span></p>
 
       <form id="otpForm" novalidate>
         <label class="otp-field-label" for="otpInput">6-digit code</label>
@@ -88,12 +88,12 @@
           <p class="account-name-title">First-time setup</p>
           <label class="otp-field-label" for="displayName">Your full name</label>
           <input type="text" id="displayName" autocomplete="name" />
-          <p class="account-name-note">Your name is used when verifying your account. It is not needed to send the SMS code.</p>
+          <p class="account-name-note">Your name is used when verifying your account. It is not needed to send the email code.</p>
         </div>
         <p class="otp-msg" id="otpMsg" role="alert" hidden></p>
         <div class="otp-meta">
           <span class="countdown" id="countdown">Resend code in 00:30</span>
-          <button type="button" id="resendBtn" class="resend" disabled>Resend SMS</button>
+          <button type="button" id="resendBtn" class="resend" disabled>Resend email</button>
         </div>
         <button type="submit" class="cta modal-cta" id="verifyBtn">Verify &amp; Continue</button>
       </form>
