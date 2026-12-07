@@ -24,12 +24,9 @@
       <label class="field-label" for="building">Select Building</label>
       <select id="building" class="field"></select>
 
-      <p class="field-label spaced" id="methodLabel">Verification Method</p>
-      <div class="methods" id="methods" role="radiogroup" aria-labelledby="methodLabel"></div>
-
-      <input type="file" id="fileInput" accept="image/*,.pdf" hidden />
-      <button type="button" class="upload" id="uploadBtn">+ Upload Proof Document</button>
-      <p class="file-name" id="fileName" hidden></p>
+      <label class="field-label spaced" for="proofNote">Proof details or reference</label>
+      <textarea id="proofNote" class="field" rows="4" placeholder="For example: Rent receipt RD-2025-88421" required></textarea>
+      <p class="file-name">The documented endpoint accepts a text proof note. It does not specify proof-file upload fields.</p>
 
       <p class="form-error" id="formError" role="alert" hidden></p>
 

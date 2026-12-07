@@ -2,6 +2,11 @@
 (function () {
   const C = window.RD_CONFIG;
   const KEYS = { token: "rd_token", admin: "rd_admin_key" };
+  const userStorage = {
+    get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch { /* storage blocked */ } },
+    del(k) { try { localStorage.removeItem(k); } catch { /* ignore */ } }
+  };
   const ss = {
     get(k) { try { return sessionStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { sessionStorage.setItem(k, v); } catch { /* storage blocked */ } },
@@ -17,7 +22,7 @@
     Object.entries(query || {}).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, v); });
 
     const headers = { Accept: "application/json" };
-    const token = ss.get(KEYS.token);
+    const token = userStorage.get(KEYS.token);
     if (token) headers.Authorization = "Bearer " + token;
     if (admin) headers["x-admin-key"] = ss.get(KEYS.admin) || "";
     let body;
@@ -70,16 +75,28 @@
     normalize: { listing: normalizeListing },
     request,
 
-    setToken: t => ss.set(KEYS.token, t),
-    clearToken: () => ss.del(KEYS.token),
+    setToken: t => userStorage.set(KEYS.token, t),
+    clearToken: () => userStorage.del(KEYS.token),
+    setUser: u => userStorage.set("rd_user", JSON.stringify(u || {})),
+    getUser() { try { return JSON.parse(userStorage.get("rd_user") || "null"); } catch { return null; } },
+    clearUser: () => userStorage.del("rd_user"),
     setAdminKey: k => ss.set(KEYS.admin, k),
     clearAdminKey: () => ss.del(KEYS.admin),
     hasAdminKey: () => !!ss.get(KEYS.admin),
 
+    auth: {
+      sendOtp: phone => request("/auth/send-otp", { method: "POST", json: { phone } }),
+      verifyOtp: ({ phone, code, name, role }) => request("/auth/verify-otp", { method: "POST", json: { phone, code, name, role } })
+    },
     listings: {
       search: q => request("/listings", { query: q }),   // max_total, property_type, neighbourhood_id, sort, page
       get: id => request(`/listings/${encodeURIComponent(id)}`),
+      compare: ids => request("/listings/compare", { query: { ids: ids.join(",") } }),
+      mine: () => request("/listings/mine"),
       create: payload => request("/listings", { method: "POST", json: payload }),
+      update: (id, payload) => request(`/listings/${encodeURIComponent(id)}`, { method: "PATCH", json: payload }),
+      submit: id => request(`/listings/${encodeURIComponent(id)}/submit`, { method: "PATCH" }),
+      remove: id => request(`/listings/${encodeURIComponent(id)}`, { method: "DELETE" }),
       setStatus: (id, status) => request(`/listings/${encodeURIComponent(id)}/status`, { method: "PATCH", json: { status } })
     },
     uploads: {
@@ -95,11 +112,13 @@
       }
     },
     landlord: {
-      submitVerification({ govId, ownershipProof, landlordId }) {
+      submitVerification({ govId, ownershipProof }) {
         const form = new FormData();
         form.append("gov_id", govId);
         form.append("ownership_proof", ownershipProof);
-        form.append("landlord_id", landlordId);
+        const user = api.getUser();
+        const landlordId = user && (user.landlord_id || user._id || (user.role === "landlord" && user.id));
+        if (landlordId) form.append("landlord_id", landlordId);
         return request("/landlords/verifications", { method: "POST", form });
       }
     },
@@ -109,7 +128,9 @@
     },
     bookings: {
       create: body => request("/bookings", { method: "POST", json: body }),
-      update: (id, status) => request(`/bookings/${encodeURIComponent(id)}`, { method: "PATCH", json: { status } }),
+      update: (id, action) => request(`/bookings/${encodeURIComponent(id)}`, { method: "PATCH", json: { action } }),
+      cancel: id => request(`/bookings/${encodeURIComponent(id)}/cancel`, { method: "POST" }),
+      reschedule: (id, newSlotId) => request(`/bookings/${encodeURIComponent(id)}/reschedule`, { method: "POST", json: { new_slot_id: newSlotId } }),
       feedback: (id, body) => request(`/bookings/${encodeURIComponent(id)}/feedback`, { method: "POST", json: body })
     },
     messages: {
@@ -130,6 +151,17 @@
         request(`/admin/verifications/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: note ? { action, note } : { action } }),
       setListingAction: (id, action) =>
         request(`/admin/listings/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { action } }),
+      listingQueue: () => request("/listings/admin/queue", { admin: true, query: { status: "pending_moderation" } }),
+      reviewListing: async (id, action) => {
+        try { return await request(`/listings/admin/${encodeURIComponent(id)}/review`, { method: "PATCH", admin: true, json: { action } }); }
+        catch (e) {
+          if (e.status !== 404) throw e;
+          return request(`/admin/listings/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { action: action === "reject" ? "suspend" : "approve" } });
+        }
+      },
+      listingMetrics: () => request("/listings/admin/metrics", { admin: true }),
+      reviewsQueue: () => request("/admin/reviews", { admin: true }),
+      tenanciesQueue: () => request("/admin/tenancies", { admin: true }),
       reports: () => request("/admin/reports", { admin: true, query: { status: "open" } }),
       updateReport: (id, action) =>
         request(`/admin/reports/${encodeURIComponent(id)}`, { method: "PATCH", admin: true, json: { action } }),

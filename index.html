@@ -45,7 +45,7 @@
         </button>
       </div>
 
-      <label class="label" for="contact" id="contactLabel">Phone Number or Email</label>
+      <label class="label" for="contact" id="contactLabel">Phone Number</label>
       <input type="text" id="contact" name="contact" placeholder="+234 803 456 7890" autocomplete="username" />
       <p class="error" id="error" role="alert" hidden></p>
 
@@ -82,6 +82,8 @@
       <p class="modal-sub"><span id="subText">Enter the 6-digit SMS code sent to</span><br /><span id="sentTo">+234 803 456 7890</span></p>
 
       <form id="otpForm" novalidate>
+        <label class="label" for="displayName">Full name</label>
+        <input type="text" id="displayName" autocomplete="name" required />
         <input type="text" id="otpInput" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Enter 6-digit OTP" />
         <p class="otp-msg" id="otpMsg" role="alert" hidden></p>
         <div class="otp-meta">
@@ -93,6 +95,8 @@
     </div>
   </div>
 
+  <script src="shared/config.js"></script>
+  <script src="shared/api.js"></script>
   <script src="js/script.js"></script>
 </body>
 </html>

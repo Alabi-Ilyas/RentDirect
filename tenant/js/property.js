@@ -29,7 +29,8 @@ async function loadProperty() {
     document.title = `${title} – Zero Agent Wahala`;
     $("ownerName").textContent = first(p, "landlord_name", "owner_name") || (p.landlord && first(p.landlord, "full_name", "name")) || (p.landlord_verified ? "Verified landlord" : "Landlord");
     $("propTitle").textContent = title;
-    $("propAddress").textContent = first(p, "address_text", "address") || (typeof hood === "string" ? hood : "Neighbourhood unavailable");
+    const address = first(p, "address_text", "address");
+    $("propAddress").textContent = p.viewing_confirmed && address ? address : `${typeof hood === "string" ? hood : "Neighbourhood unavailable"} · Full address appears after viewing confirmation`;
     $("costList").innerHTML = costs.length
       ? costs.map(item => `<div><dt>${esc(labelForCost(item.type))}</dt><dd>${naira(item.amount_ngn)}</dd></div>`).join("")
       : "<div><dt>Move-in cost details</dt><dd>Not provided</dd></div>";
@@ -58,11 +59,14 @@ async function loadProperty() {
     }
 
     const video = first(p, "video_url", "walkthrough_video_url");
-    if (video) $("videoTitle").textContent = "View property walkthrough";
+    if (video) {
+      $("videoTitle").textContent = "View property walkthrough";
+      $("walkthroughVideo").src = RD_API.fileUrl(video);
+      $("videoCard").addEventListener("click", () => { $("walkthroughVideo").hidden = false; $("walkthroughVideo").scrollIntoView({ behavior: "smooth", block: "center" }); $("walkthroughVideo").play().catch(() => {}); });
+    }
     else $("videoCard").hidden = true;
 
     $("bookBtn").addEventListener("click", () => { window.location.href = `slots.html?id=${encodeURIComponent(idParam)}`; });
-    $("videoCard").addEventListener("click", () => showToast("Walkthrough video playback is not connected yet."));
   } catch (error) {
     $("propTitle").textContent = "Could not load this listing";
     $("propAddress").textContent = error.message;
@@ -91,10 +95,11 @@ $("reportClose").addEventListener("click", () => {
 $("reportForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const reason = new FormData(event.target).get("reason");
+  const details = $("reportDetails").value.trim();
   const button = event.submitter || event.target.querySelector("[type=submit]");
   if (button) button.disabled = true;
   try {
-    await RD_API.reports.create({ listing_id: idParam, reason });
+    await RD_API.reports.create({ listing_id: idParam, reason, details });
     reportPanel.hidden = true;
     showToast("Report sent. Our team will review this listing.");
   } catch (error) {

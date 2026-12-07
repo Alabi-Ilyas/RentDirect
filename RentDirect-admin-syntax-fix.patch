@@ -1,0 +1,31 @@
+diff --git a/admin/js/admin.js b/admin/js/admin.js
+index 664011a..ebceac0 100644
+--- a/admin/js/admin.js
++++ b/admin/js/admin.js
+@@ -142,6 +142,15 @@ function flagView(f) {
+   </div>`;
+ }
+ 
++function listingView(l) {
++  const id = api.idOf(l);
++  const title = first(l, "title", "listing_title") || "Pending listing";
++  const status = first(l, "status") || "pending_moderation";
++  return `<article class="item"><h2>${esc(title)}</h2>
++    <p class="note">Listing ID: ${esc(id)} · ${esc(status)}</p>
++    <div class="stack"><button class="btn btn-green" data-listing-review="approve" data-id="${esc(id)}">Approve</button><button class="btn btn-soft" data-listing-review="reject" data-id="${esc(id)}">Reject</button></div></article>`;
++}
++
+ function render() {
+   if (!api.hasAdminKey()) return;
+   renderTabs();
+@@ -155,9 +164,7 @@ function render() {
+           <div class="stack"><button class="btn btn-green" data-proof="approve" data-id="${esc(r.id)}">Approve</button><button class="btn btn-soft" data-proof="reject" data-id="${esc(r.id)}">Reject</button></div></div>`).join("")
+       : empty(state.reviewsNote || "No reviews waiting.");
+     else if (state.tab === "listings") html = `${err}${state.listingNotice ? `<p class="result ok">${esc(state.listingNotice)}</p>` : ""}${state.listingError ? `<p class="err">${esc(state.listingError)}</p>` : ""}
+-      ${state.listings.length ? state.listings.map(l => { const id = api.idOf(l); return `<article class="item"><h2>${esc(first(l, "title", "listing_title") || "Pending listing")}</h2>
+-        <p class="note">Listing ID: ${esc(id)} · ${esc(first(l, "status") || "pending_moderation")}</p>
+-        <div class="stack"><button class="btn btn-green" data-listing-review="approve" data-id="${esc(id)}">Approve</button><button class="btn btn-soft" data-listing-review="reject" data-id="${esc(id)}">Reject</button></div></article>`; }).join("") : empty("No listings are waiting in the admin queue."))}
++      ${state.listings.length ? state.listings.map(listingView).join("") : empty("No listings are waiting in the admin queue.")}
+       <details class="item"><summary>Review a listing by ID</summary><label for="listingId">Listing ID</label><input id="listingId" type="text" value="${esc(state.listingId)}" autocomplete="off" />
+         <label for="listingActionSelect">Action</label><select id="listingActionSelect"><option value="approve">Approve</option><option value="reject">Reject</option></select>
+         <button class="btn btn-green" id="applyListingAction" ${state.listingBusy ? "disabled" : ""}>${state.listingBusy ? "Saving…" : "Apply listing action"}</button></details>`;

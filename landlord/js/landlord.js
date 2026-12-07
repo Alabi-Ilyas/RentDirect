@@ -13,7 +13,7 @@ const mine = {
 
 const state = {
   tab: "live", step: 1, notice: "", errors: {}, busy: false,
-  kyc: { id: null, proof: null, landlordId: "", submitted: false },
+  kyc: { id: null, proof: null, submitted: false },
   draft: {
     title: "", type: "", hood: "", address: "", photos: [], video: null, videoUrl: null, imageUrls: null,
     costs: { rent: "", service: "", caution: "", legal: "0" },
@@ -34,6 +34,17 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;"
 const naira = n => "₦" + Number(n || 0).toLocaleString("en-NG");
 const say = m => { $("#live").textContent = m; };
 const hms = s => [s / 3600, (s % 3600) / 60, s % 60].map(v => String(Math.floor(v)).padStart(2, "0")).join(":");
+function slotRange(slot) {
+  const weekday = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 }[slot.day];
+  const start = new Date();
+  let days = (weekday - start.getDay() + 7) % 7;
+  const [sh, sm] = slot.start.split(":").map(Number);
+  start.setDate(start.getDate() + days); start.setHours(sh, sm, 0, 0);
+  if (start <= new Date()) start.setDate(start.getDate() + 7);
+  const end = new Date(start), [eh, em] = slot.end.split(":").map(Number);
+  end.setHours(eh, em, 0, 0); if (end <= start) end.setDate(end.getDate() + 1);
+  return { startTime: start.toISOString(), endTime: end.toISOString() };
+}
 const err = k => state.errors[k] ? `<p class="err" role="alert">${esc(state.errors[k])}</p>` : "";
 const busyAttr = () => state.busy ? 'disabled aria-busy="true"' : "";
 const total = () => {
@@ -68,9 +79,7 @@ function viewKyc() {
       ${card("id", icons.doc, "1. Valid Government ID", "NIN Slip, Nigerian Driver’s License, or International Passport")}
       ${card("proof", icons.bld, "2. Proof of Ownership / Caretaker Auth", "Title deed, tenancy agreement or caretaker authorisation letter")}
     </div>
-    <div class="field"><label for="landlordId">Landlord ID</label>
-      <input type="text" id="landlordId" value="${esc(k.landlordId)}" autocomplete="off" ${k.submitted ? "disabled" : ""}>
-      <p class="note">Enter the landlord_id used by your account.</p></div>${err("kyc")}
+    ${err("kyc")}
     <button class="btn wide" id="kycNext" ${busyAttr()}>${state.busy ? "Uploading…" : "Continue to Create Draft Listing →"}</button>`;
 }
 
@@ -184,9 +193,13 @@ function viewDashboard() {
 
 async function loadDashboard() {
   state.loading = true; state.loaded = true; render();
-  const ids = mine.get();
-  const results = await Promise.allSettled(ids.map(id => api.listings.get(id)));
-  state.props = results.map((r, i) => r.status === "fulfilled" ? api.normalize.listing(r.value, ids[i]) : null).filter(Boolean);
+  try {
+    const rows = api.asList(await api.listings.mine(), "listings", "items");
+    state.props = rows.map(row => api.normalize.listing(row)).filter(p => p.id);
+  } catch (e) {
+    state.props = [];
+    state.errors.dash = `Could not load your listings: ${e.message}`;
+  }
 
   const path = C.ENDPOINTS.landlordBookings;
   if (!path) {
@@ -194,7 +207,7 @@ async function loadDashboard() {
     state.requestsNote = "Viewing requests will appear here once the server provides a list endpoint.";
   } else {
     try {
-      const rows = api.asList(await api.request(path), "bookings");
+    const rows = api.asList(await api.request(path), "bookings");
       state.requests = rows.map(b => ({
         id: api.idOf(b), status: "pending",
         name: b.tenant_name || (b.tenant && b.tenant.name) || "Tenant",
@@ -251,10 +264,10 @@ function validateStep2() {
 async function submitKyc() {
   const k = state.kyc;
   if (k.submitted) { state.step = 1; return go("#/listing"); }
-  if (!k.landlordId.trim() || !k.id || !k.proof) { state.errors = { kyc: "Enter the landlord ID and choose both documents before continuing." }; return render(); }
+  if (!k.id || !k.proof) { state.errors = { kyc: "Choose both documents before continuing." }; return render(); }
   state.busy = true; state.errors = {}; render();
   try {
-    await api.landlord.submitVerification({ govId: k.id, ownershipProof: k.proof, landlordId: k.landlordId.trim() });
+    await api.landlord.submitVerification({ govId: k.id, ownershipProof: k.proof });
     k.submitted = true; say("Documents submitted for review");
     state.busy = false; state.step = 1; go("#/listing");
   } catch (e) { state.busy = false; state.errors = { kyc: e.message }; render(); }
@@ -282,7 +295,7 @@ async function publish() {
 
     const created = await api.listings.create({
       title: d.title.trim(), property_type: d.type, neighbourhood_id: d.hood.trim(),
-      address_text: d.address.trim(), cost_items: items, images: d.imageUrls,
+      address_text: d.address.trim(), cost_items: items, images: d.imageUrls, status: "draft",
       ...(d.videoUrl ? { video_url: d.videoUrl } : {})
     });
     const id = api.idOf(created && created.listing || created);
@@ -291,8 +304,10 @@ async function publish() {
     let warn = "";
     if (id) {
       try {
-        await api.slots.create(id, d.slots.filter(s => s.on).map(s => ({ day: s.day, start_time: s.start, end_time: s.end })));
-      } catch (e) { warn = ` Viewing slots were not saved: ${e.message}`; }
+        await api.listings.submit(id);
+      } catch (e) { warn = ` The listing was saved as a draft but could not be submitted for review: ${e.message}`; }
+      try { await api.slots.create(id, d.slots.filter(s => s.on).map(slotRange)); }
+      catch (e) { warn += ` Viewing slots were not saved: ${e.message}`; }
     }
     state.notice = `“${d.title.trim()}” was submitted for admin review.${warn}`; say(state.notice);
     state.draft = { ...d, title: "", type: "", hood: "", address: "", photos: [], imageUrls: null, video: null,
@@ -311,7 +326,7 @@ async function markLet(id) {
 
 async function answerRequest(id, accept) {
   const r = state.requests.find(r => String(r.id) === String(id)); if (!r) return;
-  try { await api.bookings.update(id, accept ? "confirmed" : "declined"); r.status = accept ? "accepted" : "declined"; say(`Viewing request ${r.status}`); }
+  try { await api.bookings.update(id, accept ? "confirm" : "decline"); r.status = accept ? "accepted" : "declined"; say(`Viewing request ${r.status}`); }
   catch (e) { state.errors = { dash: e.message }; }
   render();
 }
@@ -336,7 +351,6 @@ document.addEventListener("input", ev => {
   const t = ev.target, d = state.draft;
   if (t.id === "title") d.title = t.value;
   else if (t.id === "hood") d.hood = t.value;
-  else if (t.id === "landlordId") state.kyc.landlordId = t.value;
   else if (t.id === "address") d.address = t.value;
   else if (t.dataset.cost) { d.costs[t.dataset.cost] = t.value; $("#total").textContent = naira(total()); }
 });

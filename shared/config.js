@@ -12,11 +12,9 @@ window.RD_CONFIG = {
     ["3_bed", "3-bedroom flat"]
   ],
 
-  // List endpoints the backend has NOT provided yet. Set a path (e.g. "/landlords/me/bookings")
-  // and the matching screen starts using it. While null, that screen shows an explanatory note.
   ENDPOINTS: {
-    landlordBookings: null,   // list of viewing requests for the logged-in landlord
-    adminReviews: null        // GET queue endpoint; PATCH moderation routes are available
+    adminReviews: "/admin/reviews",
+    adminTenancies: "/admin/tenancies"
   },
   FEATURES: {
     videoUpload: true         // POST /uploads/walkthrough-video is available

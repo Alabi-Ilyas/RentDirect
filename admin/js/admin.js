@@ -3,7 +3,7 @@ const C = window.RD_CONFIG, api = window.RD_API;
 
 const state = {
   tab: "kyc", loading: false, error: "",
-  kyc: [], flags: [], reviews: [], reviewsNote: "",
+  kyc: [], flags: [], reviews: [], listings: [], reviewsNote: "",
   rejecting: null, busyId: null, done: {}, rowErr: {},
   listingNotice: "", listingError: "", listingBusy: false, listingId: "",
   metrics: null, metricsErr: "", metricsLoading: false
@@ -48,28 +48,35 @@ const flagItem = r => ({
 /* ---------- Data loading ---------- */
 async function loadQueues() {
   state.loading = true; state.error = ""; render();
-  const [v, r] = await Promise.allSettled([api.admin.verifications(), api.admin.reports()]);
-  if ([v, r].some(x => x.status === "rejected" && [401, 403].includes(x.reason.status))) return lock("That key was not accepted.");
+  const [v, r, l, reviews, tenancies] = await Promise.allSettled([
+    api.admin.verifications(), api.admin.reports(), api.admin.listingQueue(),
+    api.admin.reviewsQueue(), api.admin.tenanciesQueue()
+  ]);
+  if ([v, r, l, reviews, tenancies].some(x => x.status === "rejected" && [401, 403].includes(x.reason.status))) return lock("That key was not accepted.");
   state.kyc = v.status === "fulfilled" ? api.asList(v.value, "verifications").filter(pending).map(kycItem) : [];
   state.flags = r.status === "fulfilled" ? api.asList(r.value, "reports").filter(pending).map(flagItem) : [];
-  const failed = [v, r].find(x => x.status === "rejected");
+  state.listings = l.status === "fulfilled" ? api.asList(l.value, "listings", "items").filter(item => ["pending", "pending_moderation"].includes(String(first(item, "status", "listing_status") || "pending_moderation").toLowerCase())) : [];
+  const failed = [v, r, l].find(x => x.status === "rejected");
   if (failed) state.error = failed.reason.message;
 
-  const path = C.ENDPOINTS.adminReviews;
-  if (!path) state.reviewsNote = "No review-proof queue endpoint has been configured. The approve and reject routes need queue items with their tenancy/review IDs.";
-  else {
-    try {
-      state.reviews = api.asList(await api.request(path, { admin: true }), "reviews", "tenancies").map(x => {
+  const proofRows = [];
+  for (const [result, kind] of [[reviews, "review"], [tenancies, "tenancy"]]) {
+    if (result.status === "fulfilled") proofRows.push(...api.asList(result.value, kind === "review" ? "reviews" : "tenancies", "items").map(record => ({ record, kind })));
+  }
+  state.reviews = proofRows.map(({ record: x, kind }) => {
         const tenancyId = first(x, "tenancy_id") || (x.tenancy && api.idOf(x.tenancy));
         const reviewId = first(x, "review_id") || (x.review && api.idOf(x.review));
+        const isTenancy = kind === "tenancy";
         return {
-          id: api.idOf(x) || tenancyId || reviewId, tenancyId, reviewId,
+          id: isTenancy ? (tenancyId || api.idOf(x)) : (reviewId || api.idOf(x)),
+          tenancyId: isTenancy ? (tenancyId || api.idOf(x)) : null,
+          reviewId: isTenancy ? null : (reviewId || api.idOf(x)),
           reviewer: first(x, "reviewer_name") || (x.tenant && first(x.tenant, "name", "full_name")) || "Reviewer",
           property: first(x, "listing_title") || (x.listing && x.listing.title) || "", text: first(x, "text", "body", "comment") || (x.review && first(x.review, "text", "body", "comment")) || ""
         };
-      });
-    } catch (e) { state.reviewsNote = e.message; }
-  }
+      }).filter(x => x.id);
+  const failedProof = [reviews, tenancies].find(x => x.status === "rejected");
+  state.reviewsNote = failedProof ? failedProof.reason.message : "No review or tenancy items are waiting.";
   state.loading = false; render();
 }
 
@@ -88,7 +95,7 @@ const open = () => ({ kyc: state.kyc.filter(x => !state.done[x.id]).length, proo
 
 function renderTabs() {
   const n = open();
-  const items = [["kyc", "1. Landlord KYC", n.kyc], ["proof", "2. Review Proof", n.proof], ["flags", "3. Fraud Flags", n.flags], ["listings", "4. Listing Actions", ""]];
+  const items = [["kyc", "1. Landlord KYC", n.kyc], ["proof", "2. Review Proof", n.proof], ["flags", "3. Fraud Flags", n.flags], ["listings", "4. Listing Actions", state.listings.length]];
   $("#tabs").innerHTML = items.map(([id, label, c]) =>
     `<button class="tab" role="tab" data-tab="${id}" aria-selected="${state.tab === id}">${label} (${c})</button>`).join("");
 }
@@ -135,6 +142,15 @@ function flagView(f) {
   </div>`;
 }
 
+function listingView(l) {
+  const id = api.idOf(l);
+  const title = first(l, "title", "listing_title") || "Pending listing";
+  const status = first(l, "status") || "pending_moderation";
+  return `<article class="item"><h2>${esc(title)}</h2>
+    <p class="note">Listing ID: ${esc(id)} · ${esc(status)}</p>
+    <div class="stack"><button class="btn btn-green" data-listing-review="approve" data-id="${esc(id)}">Approve</button><button class="btn btn-soft" data-listing-review="reject" data-id="${esc(id)}">Reject</button></div></article>`;
+}
+
 function render() {
   if (!api.hasAdminKey()) return;
   renderTabs();
@@ -147,12 +163,11 @@ function render() {
       ? state.reviews.map(r => `<div class="case proof"><h2>Reviewer: ${esc(r.reviewer)} (Property: ${esc(r.property)})</h2><p class="quote">“${esc(r.text)}”</p>
           <div class="stack"><button class="btn btn-green" data-proof="approve" data-id="${esc(r.id)}">Approve</button><button class="btn btn-soft" data-proof="reject" data-id="${esc(r.id)}">Reject</button></div></div>`).join("")
       : empty(state.reviewsNote || "No reviews waiting.");
-    else if (state.tab === "listings") html = `${state.listingNotice ? `<p class="result ok">${esc(state.listingNotice)}</p>` : ""}${state.listingError ? `<p class="err">${esc(state.listingError)}</p>` : ""}
-      <div class="item"><h2>Approve or suspend a listing by ID</h2>
-        <p class="note">The backend provides listing actions but no pending-listings queue endpoint. Enter the listing ID shown on the landlord dashboard.</p>
-        <label for="listingId">Listing ID</label><input id="listingId" type="text" value="${esc(state.listingId)}" autocomplete="off" />
-        <label for="listingActionSelect">Action</label><select id="listingActionSelect"><option value="approve">Approve</option><option value="suspend">Suspend</option></select>
-        <button class="btn btn-green" id="applyListingAction" ${state.listingBusy ? "disabled" : ""}>${state.listingBusy ? "Saving…" : "Apply listing action"}</button></div>`;
+    else if (state.tab === "listings") html = `${err}${state.listingNotice ? `<p class="result ok">${esc(state.listingNotice)}</p>` : ""}${state.listingError ? `<p class="err">${esc(state.listingError)}</p>` : ""}
+      ${state.listings.length ? state.listings.map(listingView).join("") : empty("No listings are waiting in the admin queue.")}
+      <details class="item"><summary>Review a listing by ID</summary><label for="listingId">Listing ID</label><input id="listingId" type="text" value="${esc(state.listingId)}" autocomplete="off" />
+        <label for="listingActionSelect">Action</label><select id="listingActionSelect"><option value="approve">Approve</option><option value="reject">Reject</option></select>
+        <button class="btn btn-green" id="applyListingAction" ${state.listingBusy ? "disabled" : ""}>${state.listingBusy ? "Saving…" : "Apply listing action"}</button></details>`;
     else html = err + (state.flags.length ? state.flags.map(flagView).join("") : empty("No flagged listings."));
   }
   $("#panel").innerHTML = html;
@@ -245,8 +260,20 @@ async function applyListingAction() {
   if (!id) { state.listingError = "Enter a listing ID."; state.listingNotice = ""; return render(); }
   state.listingBusy = true; state.listingError = ""; state.listingNotice = ""; render();
   try {
-    await api.admin.setListingAction(id, action);
-    state.listingNotice = `Listing ${action === "approve" ? "approved" : "suspended"}.`;
+    await api.admin.reviewListing(id, action);
+    state.listingNotice = `Listing ${action === "approve" ? "approved" : "rejected"}.`;
+    say(state.listingNotice);
+  } catch (e) { state.listingError = e.message; }
+  state.listingBusy = false; render();
+}
+
+async function reviewQueuedListing(id, action) {
+  if (!id) return;
+  state.listingBusy = true; state.listingError = ""; state.listingNotice = ""; render();
+  try {
+    await api.admin.reviewListing(id, action);
+    state.listingNotice = `Listing ${action === "approve" ? "approved" : "rejected"}.`;
+    state.listings = state.listings.filter(l => String(api.idOf(l)) !== String(id));
     say(state.listingNotice);
   } catch (e) { state.listingError = e.message; }
   state.listingBusy = false; render();
@@ -272,6 +299,7 @@ document.addEventListener("click", ev => {
   else if (ds.ban) ban(ds.ban);
   else if (ds.dismiss) dismissReport(ds.dismiss);
   else if (ds.proof) moderateProof(ds.id, ds.proof);
+  else if (ds.listingReview) reviewQueuedListing(ds.id, ds.listingReview);
 });
 document.addEventListener("input", ev => { if (ev.target.id === "listingId") state.listingId = ev.target.value; });
 $("#adminKey").addEventListener("keydown", e => { if (e.key === "Enter") tryKey(); });

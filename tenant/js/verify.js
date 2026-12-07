@@ -1,19 +1,8 @@
 /* ---------- Elements ---------- */
 const building = document.getElementById("building");
-const methodsEl = document.getElementById("methods");
-const fileInput = document.getElementById("fileInput");
-const uploadBtn = document.getElementById("uploadBtn");
-const fileName = document.getElementById("fileName");
 const formError = document.getElementById("formError");
 const verifyForm = document.getElementById("verifyForm");
-
-const methods = [
-  { key: "receipt", label: "Past Rent Receipt / Bank Transfer Proof", needsFile: true },
-  { key: "utility", label: "Prepaid Meter / Utility Bill in Your Name", needsFile: true },
-  { key: "landlord", label: "Request Landlord Confirmation", needsFile: false }
-];
-
-let selectedMethod = null;
+const proofNote = document.getElementById("proofNote");
 
 /* ---------- Active listings ---------- */
 const idParam = new URLSearchParams(window.location.search).get("id");
@@ -36,58 +25,32 @@ async function loadBuildings() {
   }
 }
 
-/* ---------- Methods ---------- */
-function renderMethods() {
-  methodsEl.innerHTML = methods
-    .map(
-      (m) =>
-        `<button type="button" class="method ${m.key === selectedMethod ? "active" : ""}"
-                 role="radio" aria-checked="${m.key === selectedMethod}" data-key="${m.key}">${m.label}</button>`
-    )
-    .join("");
-}
-
-methodsEl.addEventListener("click", (event) => {
-  const btn = event.target.closest(".method");
-  if (!btn) return;
-  selectedMethod = btn.dataset.key;
-  formError.hidden = true;
-  renderMethods();
-});
-
-/* ---------- Upload ---------- */
-uploadBtn.addEventListener("click", () => fileInput.click());
-
-fileInput.addEventListener("change", () => {
-  const file = fileInput.files[0];
-  uploadBtn.classList.toggle("has-file", Boolean(file));
-  uploadBtn.textContent = file ? "Proof Document Added" : "+ Upload Proof Document";
-  fileName.textContent = file ? file.name : "";
-  fileName.hidden = !file;
-  formError.hidden = true;
-});
-
 /* ---------- Continue ---------- */
 function showError(message) {
   formError.textContent = message;
   formError.hidden = false;
 }
 
-verifyForm.addEventListener("submit", (event) => {
+verifyForm.addEventListener("submit", async (event) => {
   event.preventDefault();
-
-  const method = methods.find((m) => m.key === selectedMethod);
-  if (!method) {
-    showError("Choose a verification method.");
-    return;
-  }
-  if (method.needsFile && !fileInput.files[0]) {
-    showError("Upload your proof document to continue.");
-    return;
-  }
-
-  showError("The API docs list POST /tenancies/verify but do not specify its proof-file upload format or fields. Nothing was submitted. Please request that contract from the backend team.");
+  const listingId = building.value, note = proofNote.value.trim();
+  if (!listingId) { showError("Choose the property you rented."); return; }
+  if (!note) { showError("Enter a proof reference or note."); return; }
+  const button = event.submitter || event.target.querySelector("[type=submit]");
+  if (button) { button.disabled = true; button.textContent = "Submitting…"; }
+  try {
+    const result = await RD_API.reviews.verifyTenancy({ listing_id: listingId, proof_note: note });
+    const tenancyId = result && (result.tenancy_id || result.id);
+    formError.textContent = tenancyId ? `Proof submitted. Save this tenancy ID: ${tenancyId}` : "Proof submitted for review.";
+    formError.hidden = false;
+    if (tenancyId) {
+      const link = document.createElement("a");
+      link.href = `rate.html?id=${encodeURIComponent(listingId)}&tenancy_id=${encodeURIComponent(tenancyId)}`;
+      link.textContent = " Continue to review";
+      formError.append(link);
+    }
+  } catch (error) { showError(error.status === 401 ? "Sign in before submitting tenancy proof." : `Could not submit proof: ${error.message}`); }
+  finally { if (button) { button.disabled = false; button.textContent = "Submit Tenancy Proof"; } }
 });
 
-renderMethods();
 loadBuildings();

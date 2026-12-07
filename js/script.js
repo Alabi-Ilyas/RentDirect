@@ -10,11 +10,9 @@ const otpText = document.getElementById("otpText");
 let selectedRole = document.querySelector(".role-card.active").dataset.role;
 
 /* ---------- Role selection ---------- */
-// Tenants can use a phone number or email. Landlords use a phone number only.
 function applyRole() {
-  const landlord = selectedRole === "landlord";
-  contactLabel.textContent = landlord ? "Phone Number" : "Phone Number or Email";
-  contactInput.setAttribute("inputmode", landlord ? "tel" : "text");
+  contactLabel.textContent = "Phone Number";
+  contactInput.setAttribute("inputmode", "tel");
   clearError();
 }
 
@@ -32,10 +30,6 @@ roleCards.forEach((card) => {
 });
 
 /* ---------- Validation ---------- */
-function isValidEmail(value) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
-}
-
 function isValidPhone(value) {
   const digits = value.replace(/[\s\-()]/g, "");
   // Nigerian formats: +234XXXXXXXXXX, 234XXXXXXXXXX, 0XXXXXXXXXX
@@ -55,24 +49,27 @@ function clearError() {
 
 contactInput.addEventListener("input", clearError);
 
+function normalizePhone(value) {
+  const digits = value.replace(/[\s\-()]/g, "");
+  if (digits.startsWith("+")) return digits;
+  if (digits.startsWith("234")) return "+" + digits;
+  if (digits.startsWith("0")) return "+234" + digits.slice(1);
+  return digits;
+}
+
 /* ---------- Send OTP ---------- */
-form.addEventListener("submit", (event) => {
+form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const value = contactInput.value.trim();
-  const landlord = selectedRole === "landlord";
+  const phone = normalizePhone(value);
 
   if (!value) {
-    showError(landlord ? "Enter your phone number." : "Enter your phone number or email.");
+    showError("Enter your phone number.");
     return;
   }
 
-  if (landlord && !isValidPhone(value)) {
-    showError("Landlords sign in with a phone number (e.g. +234 803 456 7890).");
-    return;
-  }
-
-  if (!landlord && !isValidEmail(value) && !isValidPhone(value)) {
-    showError("Enter a valid phone number (e.g. +234 803 456 7890) or email.");
+  if (!isValidPhone(value)) {
+    showError("Enter a valid Nigerian phone number (e.g. +234 803 456 7890).");
     return;
   }
 
@@ -80,18 +77,16 @@ form.addEventListener("submit", (event) => {
   otpBtn.disabled = true;
   otpText.textContent = "Sending...";
 
-  // Replace this timeout with a real API call that sends the OTP.
-  setTimeout(() => {
-    otpBtn.disabled = false;
-    otpText.textContent = "Send 6-Digit OTP";
-    openOtpModal(value);
-  }, 1000);
+  try { await RD_API.auth.sendOtp(phone); openOtpModal(phone); }
+  catch (error) { showError(`Could not send OTP: ${error.message}`); }
+  finally { otpBtn.disabled = false; otpText.textContent = "Send 6-Digit OTP"; }
 });
 
 /* ---------- OTP modal ---------- */
 const otpModal = document.getElementById("otpModal");
 const otpForm = document.getElementById("otpForm");
 const otpInput = document.getElementById("otpInput");
+const displayName = document.getElementById("displayName");
 const otpMsg = document.getElementById("otpMsg");
 const subText = document.getElementById("subText");
 const sentTo = document.getElementById("sentTo");
@@ -139,12 +134,9 @@ function setOtpMessage(message, type) {
 }
 
 function openOtpModal(contact) {
-  const isPhone = isValidPhone(contact);
-  subText.textContent = isPhone
-    ? "Enter the 6-digit SMS code sent to"
-    : "Enter the 6-digit code sent to";
+  subText.textContent = "Enter the 6-digit SMS code sent to";
   sentTo.textContent = contact;
-  resendBtn.textContent = isPhone ? "Resend SMS" : "Resend code";
+  resendBtn.textContent = "Resend SMS";
   otpInput.value = "";
   setOtpMessage("");
   otpModal.hidden = false;
@@ -173,34 +165,35 @@ otpInput.addEventListener("input", () => {
   setOtpMessage("");
 });
 
-resendBtn.addEventListener("click", () => {
-  // Replace with a real "resend OTP" API call.
-  console.log("Resend OTP to", sentTo.textContent);
-  setOtpMessage("A new code has been sent.", "ok");
-  startResendCountdown();
+resendBtn.addEventListener("click", async () => {
+  resendBtn.disabled = true;
+  try { await RD_API.auth.sendOtp(sentTo.textContent); setOtpMessage("A new code has been sent.", "ok"); startResendCountdown(); }
+  catch (error) { setOtpMessage(`Could not resend code: ${error.message}`, "error"); resendBtn.disabled = false; }
 });
 
-otpForm.addEventListener("submit", (event) => {
+otpForm.addEventListener("submit", async (event) => {
   event.preventDefault();
 
   if (otpInput.value.length !== 6) {
     setOtpMessage("Enter all 6 digits.", "error");
     return;
   }
+  if (!displayName.value.trim()) { setOtpMessage("Enter your full name.", "error"); displayName.focus(); return; }
 
   verifyBtn.disabled = true;
   verifyBtn.textContent = "Verifying...";
 
-  // Replace with a real verify API call.
-  setTimeout(() => {
-    verifyBtn.disabled = false;
-    verifyBtn.textContent = "Verify & Continue";
-    console.log("OTP verified", { role: selectedRole, code: otpInput.value });
+  try {
+    const result = await RD_API.auth.verifyOtp({ phone: sentTo.textContent, code: otpInput.value, name: displayName.value.trim(), role: selectedRole });
+    if (!result || !result.token) throw new Error("The server did not return a login token.");
+    RD_API.setToken(result.token);
+    RD_API.setUser(result.user || { name: displayName.value.trim(), phone: sentTo.textContent, role: selectedRole });
     closeOtpModal();
     window.location.href = selectedRole === "landlord"
       ? "landlord/index.html#/dashboard"
       : `tenant/listings.html?role=${selectedRole}`;
-  }, 1000);
+  } catch (error) { setOtpMessage(`Could not verify OTP: ${error.message}`, "error"); }
+  finally { verifyBtn.disabled = false; verifyBtn.textContent = "Verify & Continue"; }
 });
 
 applyRole();

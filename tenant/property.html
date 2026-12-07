@@ -31,6 +31,7 @@
       <strong id="videoTitle">Unedited Walkthrough Video (01:24)</strong>
       <span>Recorded &amp; verified against property address</span>
     </button>
+    <video id="walkthroughVideo" controls playsinline preload="metadata" hidden style="width:100%;margin-top:10px;border-radius:14px"></video>
 
     <div class="grid">
       <!-- Left: owner + cost -->
@@ -88,6 +89,8 @@
         <label class="reason"><input type="radio" name="reason" value="media" /> Photos/video do not match actual house</label>
         <label class="reason"><input type="radio" name="reason" value="fees" /> Demanding extra unadvertised agency/inspection fees</label>
         <label class="reason"><input type="radio" name="reason" value="rented" /> Property already rented out</label>
+        <label class="field-label" for="reportDetails">Extra details (optional)</label>
+        <textarea id="reportDetails" name="details" class="field" rows="3"></textarea>
         <button type="submit" class="submit-report">Submit Fraud Report</button>
       </form>
     </section>
