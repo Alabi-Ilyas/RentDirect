@@ -1,0 +1,127 @@
+diff --git a/index.html b/index.html
+index 4d5df20..c11eff7 100644
+--- a/index.html
++++ b/index.html
+@@ -78,13 +78,18 @@
+         </svg>
+       </button>
+ 
+-      <h3 id="otpTitle">Enter your 6-digit OTP</h3>
+-      <p class="modal-sub"><span id="subText">Enter the 6-digit SMS code sent to</span><br /><span id="sentTo">+234 803 456 7890</span></p>
++      <h3 id="otpTitle">Verify your phone number</h3>
++      <p class="modal-sub"><span id="subText">We sent a 6-digit SMS code to</span><br /><span id="sentTo">+234 803 456 7890</span></p>
+ 
+       <form id="otpForm" novalidate>
+-        <label class="label" for="displayName">Full name</label>
+-        <input type="text" id="displayName" autocomplete="name" required />
++        <label class="otp-field-label" for="otpInput">6-digit code</label>
+         <input type="text" id="otpInput" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Enter 6-digit OTP" />
++        <div class="account-name" id="nameSection">
++          <p class="account-name-title">First-time setup</p>
++          <label class="otp-field-label" for="displayName">Your full name</label>
++          <input type="text" id="displayName" autocomplete="name" />
++          <p class="account-name-note">Your name is used when verifying your account. It is not needed to send the SMS code.</p>
++        </div>
+         <p class="otp-msg" id="otpMsg" role="alert" hidden></p>
+         <div class="otp-meta">
+           <span class="countdown" id="countdown">Resend code in 00:30</span>
+diff --git a/css/style.css b/css/style.css
+index 1d43991..dbae721 100644
+--- a/css/style.css
++++ b/css/style.css
+@@ -261,6 +261,15 @@ form {
+   animation: modal-in 0.18s ease-out;
+ }
+ 
++.modal form { padding: 0; }
++.otp-field-label { display:block; font-size:13px; font-weight:700; color:#374151; margin:0 0 7px; }
++.account-name { margin:15px 0 14px; padding:13px; background:#f6faf8; border:1px solid #e1eee7; border-radius:9px; }
++.account-name[hidden] { display:none; }
++.account-name-title { font-size:12px; font-weight:700; color:var(--green-800); margin-bottom:10px; }
++.account-name-note { margin-top:7px; color:var(--muted); font-size:11px; line-height:1.4; }
++#displayName { width:100%; font:inherit; font-size:15px; border:1px solid var(--border); border-radius:6px; padding:11px 12px; }
++#displayName:focus-visible { outline:3px solid var(--mint-300); outline-offset:1px; }
++
+ @keyframes modal-in {
+   from { opacity: 0; transform: translateY(8px) scale(0.98); }
+   to { opacity: 1; transform: none; }
+diff --git a/js/script.js b/js/script.js
+index 5e86a2a..d27947a 100644
+--- a/js/script.js
++++ b/js/script.js
+@@ -57,6 +57,13 @@ function normalizePhone(value) {
+   return digits;
+ }
+ 
++function otpError(error, action) {
++  if (error.status === 404) return `The server could not find the OTP service while trying to ${action} (404).`;
++  if (error.status === 429) return "Too many code requests. Wait a little before trying again.";
++  if (error.status === 0) return "The OTP service could not be reached. Check your connection and try again.";
++  return `Could not ${action}: ${error.message}`;
++}
++
+ /* ---------- Send OTP ---------- */
+ form.addEventListener("submit", async (event) => {
+   event.preventDefault();
+@@ -78,7 +85,7 @@ form.addEventListener("submit", async (event) => {
+   otpText.textContent = "Sending...";
+ 
+   try { await RD_API.auth.sendOtp(phone); openOtpModal(phone); }
+-  catch (error) { showError(`Could not send OTP: ${error.message}`); }
++  catch (error) { showError(otpError(error, "send the code")); }
+   finally { otpBtn.disabled = false; otpText.textContent = "Send 6-Digit OTP"; }
+ });
+ 
+@@ -87,6 +94,7 @@ const otpModal = document.getElementById("otpModal");
+ const otpForm = document.getElementById("otpForm");
+ const otpInput = document.getElementById("otpInput");
+ const displayName = document.getElementById("displayName");
++const nameSection = document.getElementById("nameSection");
+ const otpMsg = document.getElementById("otpMsg");
+ const subText = document.getElementById("subText");
+ const sentTo = document.getElementById("sentTo");
+@@ -125,12 +133,14 @@ function setOtpMessage(message, type) {
+   if (!message) {
+     otpMsg.hidden = true;
+     otpInput.classList.remove("invalid");
++    displayName.classList.remove("invalid");
+     return;
+   }
+   otpMsg.textContent = message;
+   otpMsg.classList.toggle("ok", type === "ok");
+   otpMsg.hidden = false;
+   otpInput.classList.toggle("invalid", type === "error");
++  displayName.classList.toggle("invalid", type === "error" && !displayName.value.trim());
+ }
+ 
+ function openOtpModal(contact) {
+@@ -138,6 +148,11 @@ function openOtpModal(contact) {
+   sentTo.textContent = contact;
+   resendBtn.textContent = "Resend SMS";
+   otpInput.value = "";
++  const remembered = RD_API.getUser();
++  const rememberedName = remembered && (remembered.name || remembered.full_name);
++  const returningUser = rememberedName && normalizePhone(remembered.phone || "") === contact;
++  displayName.value = returningUser ? rememberedName : "";
++  nameSection.hidden = Boolean(returningUser);
+   setOtpMessage("");
+   otpModal.hidden = false;
+   otpInput.focus();
+@@ -168,7 +183,7 @@ otpInput.addEventListener("input", () => {
+ resendBtn.addEventListener("click", async () => {
+   resendBtn.disabled = true;
+   try { await RD_API.auth.sendOtp(sentTo.textContent); setOtpMessage("A new code has been sent.", "ok"); startResendCountdown(); }
+-  catch (error) { setOtpMessage(`Could not resend code: ${error.message}`, "error"); resendBtn.disabled = false; }
++  catch (error) { setOtpMessage(otpError(error, "resend the code"), "error"); resendBtn.disabled = false; }
+ });
+ 
+ otpForm.addEventListener("submit", async (event) => {
+@@ -192,7 +207,7 @@ otpForm.addEventListener("submit", async (event) => {
+     window.location.href = selectedRole === "landlord"
+       ? "landlord/index.html#/dashboard"
+       : `tenant/listings.html?role=${selectedRole}`;
+-  } catch (error) { setOtpMessage(`Could not verify OTP: ${error.message}`, "error"); }
++  } catch (error) { setOtpMessage(otpError(error, "verify the code"), "error"); }
+   finally { verifyBtn.disabled = false; verifyBtn.textContent = "Verify & Continue"; }
+ });
+ 

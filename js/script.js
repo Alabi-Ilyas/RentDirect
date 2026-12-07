@@ -57,6 +57,13 @@ function normalizePhone(value) {
   return digits;
 }
 
+function otpError(error, action) {
+  if (error.status === 404) return `The server could not find the OTP service while trying to ${action} (404).`;
+  if (error.status === 429) return "Too many code requests. Wait a little before trying again.";
+  if (error.status === 0) return "The OTP service could not be reached. Check your connection and try again.";
+  return `Could not ${action}: ${error.message}`;
+}
+
 /* ---------- Send OTP ---------- */
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -78,7 +85,7 @@ form.addEventListener("submit", async (event) => {
   otpText.textContent = "Sending...";
 
   try { await RD_API.auth.sendOtp(phone); openOtpModal(phone); }
-  catch (error) { showError(`Could not send OTP: ${error.message}`); }
+  catch (error) { showError(otpError(error, "send the code")); }
   finally { otpBtn.disabled = false; otpText.textContent = "Send 6-Digit OTP"; }
 });
 
@@ -87,6 +94,7 @@ const otpModal = document.getElementById("otpModal");
 const otpForm = document.getElementById("otpForm");
 const otpInput = document.getElementById("otpInput");
 const displayName = document.getElementById("displayName");
+const nameSection = document.getElementById("nameSection");
 const otpMsg = document.getElementById("otpMsg");
 const subText = document.getElementById("subText");
 const sentTo = document.getElementById("sentTo");
@@ -125,12 +133,14 @@ function setOtpMessage(message, type) {
   if (!message) {
     otpMsg.hidden = true;
     otpInput.classList.remove("invalid");
+    displayName.classList.remove("invalid");
     return;
   }
   otpMsg.textContent = message;
   otpMsg.classList.toggle("ok", type === "ok");
   otpMsg.hidden = false;
   otpInput.classList.toggle("invalid", type === "error");
+  displayName.classList.toggle("invalid", type === "error" && !displayName.value.trim());
 }
 
 function openOtpModal(contact) {
@@ -138,6 +148,11 @@ function openOtpModal(contact) {
   sentTo.textContent = contact;
   resendBtn.textContent = "Resend SMS";
   otpInput.value = "";
+  const remembered = RD_API.getUser();
+  const rememberedName = remembered && (remembered.name || remembered.full_name);
+  const returningUser = rememberedName && normalizePhone(remembered.phone || "") === contact;
+  displayName.value = returningUser ? rememberedName : "";
+  nameSection.hidden = Boolean(returningUser);
   setOtpMessage("");
   otpModal.hidden = false;
   otpInput.focus();
@@ -168,7 +183,7 @@ otpInput.addEventListener("input", () => {
 resendBtn.addEventListener("click", async () => {
   resendBtn.disabled = true;
   try { await RD_API.auth.sendOtp(sentTo.textContent); setOtpMessage("A new code has been sent.", "ok"); startResendCountdown(); }
-  catch (error) { setOtpMessage(`Could not resend code: ${error.message}`, "error"); resendBtn.disabled = false; }
+  catch (error) { setOtpMessage(otpError(error, "resend the code"), "error"); resendBtn.disabled = false; }
 });
 
 otpForm.addEventListener("submit", async (event) => {
@@ -192,7 +207,7 @@ otpForm.addEventListener("submit", async (event) => {
     window.location.href = selectedRole === "landlord"
       ? "landlord/index.html#/dashboard"
       : `tenant/listings.html?role=${selectedRole}`;
-  } catch (error) { setOtpMessage(`Could not verify OTP: ${error.message}`, "error"); }
+  } catch (error) { setOtpMessage(otpError(error, "verify the code"), "error"); }
   finally { verifyBtn.disabled = false; verifyBtn.textContent = "Verify & Continue"; }
 });
 
