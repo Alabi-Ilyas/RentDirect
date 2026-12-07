@@ -6,7 +6,7 @@ const state = {
   kyc: [], flags: [], reviews: [], listings: [], reviewsNote: "",
   rejecting: null, busyId: null, done: {}, rowErr: {},
   listingNotice: "", listingError: "", listingBusy: false, listingId: "",
-  metrics: null, metricsErr: "", metricsLoading: false
+  metrics: null, listingMetrics: null, metricsErr: "", metricsLoading: false
 };
 const REJECT_REASONS = [
   "Government ID is expired or unreadable",
@@ -176,8 +176,12 @@ function render() {
 /* ---------- Metrics ---------- */
 async function loadMetrics() {
   state.metricsLoading = true; state.metricsErr = ""; renderMetrics();
-  try { state.metrics = await api.admin.analytics(); }
-  catch (e) { if ([401, 403].includes(e.status)) return lock("That key was not accepted."); state.metricsErr = e.message; }
+  const [analytics, listingCounts] = await Promise.allSettled([api.admin.analytics(), api.admin.listingMetrics()]);
+  if ([analytics, listingCounts].some(x => x.status === "rejected" && [401, 403].includes(x.reason.status))) return lock("Admin access was not accepted.");
+  if (analytics.status === "fulfilled") state.metrics = analytics.value;
+  if (listingCounts.status === "fulfilled") state.listingMetrics = listingCounts.value;
+  const failed = [analytics, listingCounts].find(x => x.status === "rejected");
+  if (failed && analytics.status === "rejected" && listingCounts.status === "rejected") state.metricsErr = failed.reason.message;
   state.metricsLoading = false; renderMetrics();
 }
 function renderMetrics() {
@@ -185,6 +189,9 @@ function renderMetrics() {
   if (state.metricsLoading) return void (box.innerHTML = empty("Loading metrics…"));
   if (state.metricsErr) return void (box.innerHTML = `<p class="err">${esc(state.metricsErr)}</p>`);
   const a = state.metrics || {}, g = (...k) => first(a, ...k) ?? first(a.summary || {}, ...k) ?? first(a.totals || {}, ...k);
+  const lm = state.listingMetrics || {}, lg = (...k) => first(lm, ...k) ?? first(lm.counts || {}, ...k) ?? first(lm.by_status || {}, ...k);
+  const statusCards = [["Draft", lg("draft", "draft_count")], ["Waiting for admin", lg("pending_moderation", "pending_moderation_count")], ["Live", lg("active", "active_count")], ["Let", lg("rented", "rented_count")], ["Suspended", lg("suspended", "suspended_count")]]
+    .filter(([, value]) => value !== undefined && value !== null);
   const pct = v => v == null ? "—" : (Number(v) <= 1 ? (Number(v) * 100).toFixed(1) : Number(v)) + "%";
   const cards = [
     ["North star metric", g("physical_viewings_attended", "viewings_attended", "north_star", "north_star_metric"), "Physical Viewing Attended", false],
@@ -194,9 +201,10 @@ function renderMetrics() {
   ];
   const hoods = [].concat(g("neighbourhoods", "by_neighbourhood", "neighbourhood_stats") || []);
   const max = Math.max(1, ...hoods.map(h => Number(first(h, "listings", "listing_count", "count")) || 0));
-  const known = cards.some(c => c[1] != null && c[1] !== "—") || hoods.length;
+  const known = cards.some(c => c[1] != null && c[1] !== "—") || hoods.length || statusCards.length;
   if (!known) console.info("Unrecognised /admin/analytics payload:", state.metrics);
-  box.innerHTML = `${known ? "" : '<p class="note">The analytics response has fields this screen doesn’t recognise yet (see the browser console).</p>'}
+  box.innerHTML = `${statusCards.length ? `<h2>Listings by status</h2><div class="cards">${statusCards.map(([label, value]) => `<div class="metric"><h3>${label}</h3><div class="num">${esc(value)}</div></div>`).join("")}</div>` : ""}
+    ${known ? "" : '<p class="note">The analytics response has fields this screen doesn’t recognise yet (see the browser console).</p>'}
     <div class="cards">${cards.map(([l, v, s, green]) => `
       <div class="metric"><h3>${l}</h3><div class="num ${green ? "g" : ""}">${esc(v ?? "—")}</div><div class="delta">${s}</div></div>`).join("")}</div>
     <div class="hoods"><h2>Verified Listings &amp; Average Total Move-In Cost by Pilot Neighbourhood</h2>
@@ -307,9 +315,9 @@ $("#adminKey").addEventListener("keydown", e => { if (e.key === "Enter") tryKey(
 async function tryKey() {
   const key = $("#adminKey").value.trim();
   if (!key) { $("#gateErr").textContent = "Enter the admin key."; return; }
-  api.setAdminKey(key); $("#gateErr").textContent = ""; $("#gateGo").disabled = true;
+  api.setAdminCredential(key); $("#gateErr").textContent = ""; $("#gateGo").disabled = true;
   try { await api.admin.verifications(); $("#adminKey").value = ""; unlock(); }
-  catch (e) { api.clearAdminKey(); $("#gateErr").textContent = [401, 403].includes(e.status) ? "That key was not accepted." : e.message; }
+  catch (e) { api.clearAdminKey(); $("#gateErr").textContent = [401, 403].includes(e.status) ? "Admin token or key was not accepted." : e.message; }
   $("#gateGo").disabled = false;
 }
 

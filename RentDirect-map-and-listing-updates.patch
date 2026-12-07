@@ -1,0 +1,478 @@
+diff --git a/admin/index.html b/admin/index.html
+index 3ab1bda..46f1a2e 100644
+--- a/admin/index.html
++++ b/admin/index.html
+@@ -19,8 +19,8 @@
+   <!-- ACCESS KEY GATE -->
+   <section id="gate" class="gate hidden">
+     <h2>Admin access</h2>
+-    <p class="note">Enter the admin key to open the moderation queue. It is kept only until you close this tab.</p>
+-    <label for="adminKey">Admin key</label>
++    <p class="note">Enter your admin token or admin key. It is kept only until you close this tab.</p>
++    <label for="adminKey">Admin token or key</label>
+     <input type="password" id="adminKey" autocomplete="off">
+     <p class="gate-err" id="gateErr" role="alert"></p>
+     <button class="btn btn-green" id="gateGo" type="button">Open queue</button>
+diff --git a/admin/js/admin.js b/admin/js/admin.js
+index ebceac0..4e709de 100644
+--- a/admin/js/admin.js
++++ b/admin/js/admin.js
+@@ -6,7 +6,7 @@ const state = {
+   kyc: [], flags: [], reviews: [], listings: [], reviewsNote: "",
+   rejecting: null, busyId: null, done: {}, rowErr: {},
+   listingNotice: "", listingError: "", listingBusy: false, listingId: "",
+-  metrics: null, metricsErr: "", metricsLoading: false
++  metrics: null, listingMetrics: null, metricsErr: "", metricsLoading: false
+ };
+ const REJECT_REASONS = [
+   "Government ID is expired or unreadable",
+@@ -176,8 +176,12 @@ function render() {
+ /* ---------- Metrics ---------- */
+ async function loadMetrics() {
+   state.metricsLoading = true; state.metricsErr = ""; renderMetrics();
+-  try { state.metrics = await api.admin.analytics(); }
+-  catch (e) { if ([401, 403].includes(e.status)) return lock("That key was not accepted."); state.metricsErr = e.message; }
++  const [analytics, listingCounts] = await Promise.allSettled([api.admin.analytics(), api.admin.listingMetrics()]);
++  if ([analytics, listingCounts].some(x => x.status === "rejected" && [401, 403].includes(x.reason.status))) return lock("Admin access was not accepted.");
++  if (analytics.status === "fulfilled") state.metrics = analytics.value;
++  if (listingCounts.status === "fulfilled") state.listingMetrics = listingCounts.value;
++  const failed = [analytics, listingCounts].find(x => x.status === "rejected");
++  if (failed && analytics.status === "rejected" && listingCounts.status === "rejected") state.metricsErr = failed.reason.message;
+   state.metricsLoading = false; renderMetrics();
+ }
+ function renderMetrics() {
+@@ -185,6 +189,9 @@ function renderMetrics() {
+   if (state.metricsLoading) return void (box.innerHTML = empty("Loading metrics…"));
+   if (state.metricsErr) return void (box.innerHTML = `<p class="err">${esc(state.metricsErr)}</p>`);
+   const a = state.metrics || {}, g = (...k) => first(a, ...k) ?? first(a.summary || {}, ...k) ?? first(a.totals || {}, ...k);
++  const lm = state.listingMetrics || {}, lg = (...k) => first(lm, ...k) ?? first(lm.counts || {}, ...k) ?? first(lm.by_status || {}, ...k);
++  const statusCards = [["Draft", lg("draft", "draft_count")], ["Waiting for admin", lg("pending_moderation", "pending_moderation_count")], ["Live", lg("active", "active_count")], ["Let", lg("rented", "rented_count")], ["Suspended", lg("suspended", "suspended_count")]]
++    .filter(([, value]) => value !== undefined && value !== null);
+   const pct = v => v == null ? "—" : (Number(v) <= 1 ? (Number(v) * 100).toFixed(1) : Number(v)) + "%";
+   const cards = [
+     ["North star metric", g("physical_viewings_attended", "viewings_attended", "north_star", "north_star_metric"), "Physical Viewing Attended", false],
+@@ -194,9 +201,10 @@ function renderMetrics() {
+   ];
+   const hoods = [].concat(g("neighbourhoods", "by_neighbourhood", "neighbourhood_stats") || []);
+   const max = Math.max(1, ...hoods.map(h => Number(first(h, "listings", "listing_count", "count")) || 0));
+-  const known = cards.some(c => c[1] != null && c[1] !== "—") || hoods.length;
++  const known = cards.some(c => c[1] != null && c[1] !== "—") || hoods.length || statusCards.length;
+   if (!known) console.info("Unrecognised /admin/analytics payload:", state.metrics);
+-  box.innerHTML = `${known ? "" : '<p class="note">The analytics response has fields this screen doesn’t recognise yet (see the browser console).</p>'}
++  box.innerHTML = `${statusCards.length ? `<h2>Listings by status</h2><div class="cards">${statusCards.map(([label, value]) => `<div class="metric"><h3>${label}</h3><div class="num">${esc(value)}</div></div>`).join("")}</div>` : ""}
++    ${known ? "" : '<p class="note">The analytics response has fields this screen doesn’t recognise yet (see the browser console).</p>'}
+     <div class="cards">${cards.map(([l, v, s, green]) => `
+       <div class="metric"><h3>${l}</h3><div class="num ${green ? "g" : ""}">${esc(v ?? "—")}</div><div class="delta">${s}</div></div>`).join("")}</div>
+     <div class="hoods"><h2>Verified Listings &amp; Average Total Move-In Cost by Pilot Neighbourhood</h2>
+@@ -307,9 +315,9 @@ $("#adminKey").addEventListener("keydown", e => { if (e.key === "Enter") tryKey(
+ async function tryKey() {
+   const key = $("#adminKey").value.trim();
+   if (!key) { $("#gateErr").textContent = "Enter the admin key."; return; }
+-  api.setAdminKey(key); $("#gateErr").textContent = ""; $("#gateGo").disabled = true;
++  api.setAdminCredential(key); $("#gateErr").textContent = ""; $("#gateGo").disabled = true;
+   try { await api.admin.verifications(); $("#adminKey").value = ""; unlock(); }
+-  catch (e) { api.clearAdminKey(); $("#gateErr").textContent = [401, 403].includes(e.status) ? "That key was not accepted." : e.message; }
++  catch (e) { api.clearAdminKey(); $("#gateErr").textContent = [401, 403].includes(e.status) ? "Admin token or key was not accepted." : e.message; }
+   $("#gateGo").disabled = false;
+ }
+ 
+diff --git a/shared/api.js b/shared/api.js
+index 7968c20..09266b0 100644
+--- a/shared/api.js
++++ b/shared/api.js
+@@ -1,7 +1,7 @@
+ /* The ONLY file that calls fetch(). Pages import window.RD_API and never build URLs themselves. */
+ (function () {
+   const C = window.RD_CONFIG;
+-  const KEYS = { token: "rd_token", admin: "rd_admin_key" };
++  const KEYS = { token: "rd_token", admin: "rd_admin_key", adminToken: "rd_admin_token" };
+   const userStorage = {
+     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+     set(k, v) { try { localStorage.setItem(k, v); } catch { /* storage blocked */ } },
+@@ -17,14 +17,14 @@
+     constructor(message, status, body) { super(message); this.name = "ApiError"; this.status = status; this.body = body; }
+   }
+ 
+-  async function request(path, { method = "GET", query, json, form, admin = false, timeoutMs = C.TIMEOUT_MS } = {}) {
++  async function request(path, { method = "GET", query, json, form, admin = false, auth = true, timeoutMs = C.TIMEOUT_MS } = {}) {
+     const url = new URL(C.API_BASE + path);
+     Object.entries(query || {}).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, v); });
+ 
+     const headers = { Accept: "application/json" };
+-    const token = userStorage.get(KEYS.token);
++    const token = admin ? ss.get(KEYS.adminToken) : (auth ? userStorage.get(KEYS.token) : null);
+     if (token) headers.Authorization = "Bearer " + token;
+-    if (admin) headers["x-admin-key"] = ss.get(KEYS.admin) || "";
++    if (admin && ss.get(KEYS.admin)) headers["x-admin-key"] = ss.get(KEYS.admin);
+     let body;
+     if (form) body = form;                       // browser sets the multipart boundary itself
+     else if (json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
+@@ -80,19 +80,24 @@
+     setUser: u => userStorage.set("rd_user", JSON.stringify(u || {})),
+     getUser() { try { return JSON.parse(userStorage.get("rd_user") || "null"); } catch { return null; } },
+     clearUser: () => userStorage.del("rd_user"),
++    setAdminCredential(value) {
++      if (/^[^.]+\.[^.]+\.[^.]+$/.test(value)) { ss.set(KEYS.adminToken, value); ss.del(KEYS.admin); }
++      else { ss.set(KEYS.admin, value); ss.del(KEYS.adminToken); }
++    },
+     setAdminKey: k => ss.set(KEYS.admin, k),
+-    clearAdminKey: () => ss.del(KEYS.admin),
+-    hasAdminKey: () => !!ss.get(KEYS.admin),
++    clearAdminKey() { ss.del(KEYS.admin); ss.del(KEYS.adminToken); },
++    hasAdminKey: () => !!(ss.get(KEYS.admin) || ss.get(KEYS.adminToken)),
+ 
+     auth: {
+       sendOtp: phone => request("/auth/send-otp", { method: "POST", json: { phone } }),
+       verifyOtp: ({ phone, code, name, role }) => request("/auth/verify-otp", { method: "POST", json: { phone, code, name, role } })
+     },
+     listings: {
+-      search: q => request("/listings", { query: q }),   // max_total, property_type, neighbourhood_id, sort, page
+-      get: id => request(`/listings/${encodeURIComponent(id)}`),
+-      compare: ids => request("/listings/compare", { query: { ids: ids.join(",") } }),
+-      mine: () => request("/listings/mine"),
++      search: q => request("/listings", { query: q, auth: false }),   // public active listings
++      map: q => request("/listings/map", { query: q, auth: false }),
++      get: id => request(`/listings/${encodeURIComponent(id)}`, { auth: false }),
++      compare: ids => request("/listings/compare", { query: { ids: ids.join(",") }, auth: false }),
++      mine: status => request("/listings/mine", { query: { status } }),
+       create: payload => request("/listings", { method: "POST", json: payload }),
+       update: (id, payload) => request(`/listings/${encodeURIComponent(id)}`, { method: "PATCH", json: payload }),
+       submit: id => request(`/listings/${encodeURIComponent(id)}/submit`, { method: "PATCH" }),
+diff --git a/landlord/js/landlord.js b/landlord/js/landlord.js
+index 178d71f..08e57a5 100644
+--- a/landlord/js/landlord.js
++++ b/landlord/js/landlord.js
+@@ -157,7 +157,7 @@ function viewStep3() {
+ }
+ 
+ /* ---------- Dashboard ---------- */
+-const tabOf = s => ({ active: "live", booked: "live", pending_moderation: "draft", rented: "let", suspended: "suspended" }[s] || "draft");
++const tabOf = s => ({ active: "live", booked: "live", pending_moderation: "pending", draft: "draft", rented: "let", suspended: "suspended" }[s] || "draft");
+ 
+ function viewDashboard() {
+   const reqs = state.requests.map(r => {
+@@ -171,11 +171,12 @@ function viewDashboard() {
+   }).join("");
+   const reqBody = reqs || `<p class="empty">${esc(state.requestsNote || "No viewing requests right now.")}</p>`;
+ 
+-  const tabs = ["live", "draft", "let", "suspended"];
++  const tabs = ["live", "draft", "pending", "let", "suspended"];
++  const tabLabels = { live: "Live", draft: "Draft", pending: "Waiting for Admin", let: "Let", suspended: "Suspended" };
+   const list = state.props.filter(p => tabOf(p.status) === state.tab);
+   const emptyText = {
+     live: "No live properties yet. A listing goes live once admin approves it.",
+-    draft: "Nothing waiting for review.", let: "No rented properties yet.", suspended: "No suspended properties."
++    draft: "No saved drafts.", pending: "No listings waiting for admin review.", let: "No rented properties yet.", suspended: "No suspended properties."
+   }[state.tab];
+   const props = state.loading ? '<p class="empty">Loading your properties…</p>'
+     : list.length ? list.map(p => `
+@@ -187,14 +188,16 @@ function viewDashboard() {
+     <section class="panel"><h2>Incoming Viewing Request (Redis Slot-Locked)</h2><div class="reqs">${reqBody}</div></section>
+     <section class="panel"><div class="ph"><h2>My Properties</h2>
+       <div class="seg" role="tablist" aria-label="Property status">${tabs.map(t =>
+-        `<button role="tab" data-tab="${t}" aria-selected="${state.tab === t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div></div>
++        `<button role="tab" data-tab="${t}" aria-selected="${state.tab === t}">${tabLabels[t]}</button>`).join("")}</div></div>
+       <div class="props">${props}</div></section>`;
+ }
+ 
+ async function loadDashboard() {
+   state.loading = true; state.loaded = true; render();
+   try {
+-    const rows = api.asList(await api.listings.mine(), "listings", "items");
++    const statuses = [state.tab === "live" ? "active" : state.tab === "draft" ? "draft" : state.tab === "pending" ? "pending_moderation" : state.tab === "let" ? "rented" : "suspended"];
++    const groups = await Promise.all(statuses.map(status => api.listings.mine(status)));
++    const rows = groups.flatMap(group => api.asList(group, "listings", "items"));
+     state.props = rows.map(row => api.normalize.listing(row)).filter(p => p.id);
+   } catch (e) {
+     state.props = [];
+@@ -312,7 +315,8 @@ async function publish() {
+     state.notice = `“${d.title.trim()}” was submitted for admin review.${warn}`; say(state.notice);
+     state.draft = { ...d, title: "", type: "", hood: "", address: "", photos: [], imageUrls: null, video: null,
+       costs: { rent: "", service: "", caution: "", legal: "0" }, none: { service: false, caution: false } };
+-    state.busy = false; state.step = 1; state.tab = "draft"; state.loaded = false; go("#/dashboard");
++    state.busy = false; state.step = 1; state.tab = "pending"; state.loaded = false;
++    if (location.hash === "#/dashboard") loadDashboard(); else go("#/dashboard");
+   } catch (e) { state.busy = false; state.errors = { publish: e.message }; render(); }
+ }
+ 
+@@ -343,7 +347,7 @@ document.addEventListener("click", ev => {
+   else if (ds.rm !== undefined) { URL.revokeObjectURL(d.photos[+ds.rm].url); d.photos.splice(+ds.rm, 1); d.imageUrls = null; render(); }
+   else if (ds.acc) answerRequest(ds.acc, true);
+   else if (ds.dec) answerRequest(ds.dec, false);
+-  else if (ds.tab) { state.tab = ds.tab; render(); }
++  else if (ds.tab) { state.tab = ds.tab; loadDashboard(); }
+   else if (ds.let) markLet(ds.let);
+ });
+ 
+diff --git a/tenant/listings.html b/tenant/listings.html
+index db42db9..d867f1d 100644
+--- a/tenant/listings.html
++++ b/tenant/listings.html
+@@ -8,6 +8,7 @@
+   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+   <link rel="stylesheet" href="css/listings.css" />
++  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+ </head>
+ <body>
+   <main class="page">
+@@ -75,55 +76,11 @@
+ 
+     <!-- Map view -->
+     <section id="mapView" class="map" hidden>
+-      <div class="map-canvas" id="mapCanvas">
+-        <svg class="map-bg" viewBox="0 0 630 210" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+-          <rect width="630" height="210" fill="#eeeef4" />
+-
+-          <!-- parks -->
+-          <path d="M0 0H70L58 40H0Z" fill="#b6d98b" />
+-          <path d="M78 0H116V34H84Z" fill="#b6d98b" />
+-          <path d="M156 32 190 28 196 52 164 56Z" fill="#b6d98b" />
+-          <path d="M0 160 36 150 66 168 52 210H0Z" fill="#b6d98b" />
+-          <path d="M310 92 342 98 336 134 304 126Z" fill="#b6d98b" />
+-          <path d="M360 38 380 40 376 66 356 60Z" fill="#b6d98b" />
+-          <path d="M432 0 470 0 462 30 428 26Z" fill="#b6d98b" />
+-          <path d="M520 196 590 190 630 200V210H520Z" fill="#b6d98b" />
+-
+-          <!-- roads -->
+-          <g stroke="#fff" fill="none" stroke-linecap="round">
+-            <g stroke-width="6">
+-              <path d="M0 60C80 50 140 70 230 62" />
+-              <path d="M0 118C70 110 150 126 235 120" />
+-              <path d="M340 70C420 78 520 60 630 74" />
+-              <path d="M340 140C430 132 520 150 630 138" />
+-              <path d="M48 0 62 210" />
+-              <path d="M150 0 142 210" />
+-              <path d="M392 0 400 210" />
+-              <path d="M488 0 500 210" />
+-              <path d="M570 0 560 210" />
+-            </g>
+-            <g stroke-width="3.5">
+-              <path d="M0 30C60 24 130 34 230 28" />
+-              <path d="M0 90C80 84 150 96 240 90" />
+-              <path d="M0 150C80 146 160 160 238 150" />
+-              <path d="M0 184C90 176 170 190 236 182" />
+-              <path d="M340 20C440 28 540 12 630 22" />
+-              <path d="M340 104C440 112 540 96 630 106" />
+-              <path d="M340 176C440 168 540 186 630 174" />
+-              <path d="M100 0 108 210" />
+-              <path d="M196 0 190 210" />
+-              <path d="M436 0 446 210" />
+-              <path d="M530 0 540 210" />
+-              <path d="M600 0 608 210" />
+-              <path d="M0 8 70 70 150 130 238 210" />
+-              <path d="M340 210 440 140 540 80 630 40" />
+-            </g>
+-          </g>
+-          <circle cx="122" cy="98" r="9" fill="#fff" />
+-
+-          <!-- river -->
+-          <path d="M262 -10C250 40 300 70 322 100C346 134 300 170 262 220" fill="none" stroke="#8fd3d8" stroke-width="46" stroke-linecap="round" />
+-        </svg>
++      <div class="map-canvas" id="mapCanvas" role="application" aria-label="Map of available rental listings"></div>
++      <div class="map-controls">
++        <label for="mapRadius">Search radius</label>
++        <select id="mapRadius"><option value="5">5 km</option><option value="10">10 km</option><option value="25">25 km</option></select>
++        <button type="button" id="searchMapArea">Search this area</button>
+       </div>
+       <p class="empty" id="mapNotice" role="status"></p>
+ 
+@@ -143,9 +100,12 @@
+ 
+   <div class="toast" id="toast" role="status" hidden></div>
+ 
++  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+   <script src="../shared/config.js"></script>
+   <script src="../shared/api.js"></script>
+   <script src="js/data.js"></script>
+   <script src="js/listings.js"></script>
+ </body>
+ </html>
++
++
+diff --git a/tenant/css/listings.css b/tenant/css/listings.css
+index c3c726a..efdaf60 100644
+--- a/tenant/css/listings.css
++++ b/tenant/css/listings.css
+@@ -424,12 +424,17 @@ button {
+ /* ---------- Map view ---------- */
+ .map-canvas {
+   position: relative;
+-  height: 220px;
++  height: 430px;
+   border-radius: 12px;
+   background: #eeeef4;
+   overflow: hidden;
+ }
+ 
++.map-controls { display:flex; align-items:center; justify-content:flex-end; gap:10px; margin-top:12px; font-size:12px; }
++.map-controls select, .map-controls button { border:1px solid var(--border); border-radius:7px; background:#fff; padding:8px 12px; font:inherit; }
++.map-controls button { background:var(--green-700); border-color:var(--green-700); color:#fff; font-weight:700; }
++.map-controls button:disabled { opacity:.65; cursor:wait; }
++
+ .map-bg {
+   position: absolute;
+   inset: 0;
+@@ -537,6 +542,8 @@ button {
+ }
+ 
+ @media (max-width: 520px) {
++  .map-canvas { height: 340px; }
++  .map-controls { justify-content:center; flex-wrap:wrap; }
+   .selected-pin {
+     padding: 16px;
+   }
+diff --git a/tenant/js/listings.js b/tenant/js/listings.js
+index 6878607..c38e046 100644
+--- a/tenant/js/listings.js
++++ b/tenant/js/listings.js
+@@ -18,11 +18,19 @@ const selectedLabel = document.getElementById("selectedLabel");
+ const selectedTitle = document.getElementById("selectedTitle");
+ const selectedTotal = document.getElementById("selectedTotal");
+ const openBtn = document.getElementById("openBtn");
++const mapRadius = document.getElementById("mapRadius");
++const searchMapArea = document.getElementById("searchMapArea");
+ 
+ let currentView = "list";
+ let selectedId = null;
+ let toastTimer = null;
+ let allListings = [];
++let mapListings = [];
++let mapLoaded = false;
++let mapLoading = false;
++let mapError = "";
++let leafletMap = null;
++let mapMarkers = null;
+ let page = 0;
+ let hasMore = false;
+ let loading = false;
+@@ -45,6 +53,10 @@ function normalizeListing(raw) {
+   const rent = Number(field(l, "annual_rent_ngn")) || amount("annual_rent", "rent");
+   const total = Number(field(l, "total_move_in_cost_ngn", "total_initial_package_ngn", "total_move_in_ngn")) || amount("annual_rent", "rent", "service_charge", "caution_fee", "legal_fee", "agreement_fee");
+   const amenities = l.amenities || {};
++  const location = l.location || {};
++  const latValue = field(location, "lat") ?? field(l, "lat");
++  const lngValue = field(location, "lng") ?? field(l, "lng");
++  const lat = Number(latValue), lng = Number(lngValue);
+   const tags = [];
+   if (amenities.prepaid_meter) tags.push("Prepaid meter");
+   if (amenities.water) tags.push("Running water");
+@@ -61,10 +73,22 @@ function normalizeListing(raw) {
+     image,
+     verified: Boolean(l.landlord_verified || l.verified_landlord),
+     liked: false,
+-    pin: l.map_pin && Number.isFinite(Number(l.map_pin.x)) && Number.isFinite(Number(l.map_pin.y)) ? l.map_pin : null
++    pin: Number.isFinite(lat) && Number.isFinite(lng) && latValue != null && lngValue != null ? { lat, lng } : null,
++    distanceKm: Number.isFinite(Number(l.distance_km)) ? Number(l.distance_km) : null
+   };
+ }
+ 
++if (window.L) {
++  leafletMap = L.map(mapCanvas).setView([6.5, 3.3], 11);
++  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
++    maxZoom: 19,
++    attribution: "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>"
++  }).addTo(leafletMap);
++  mapMarkers = L.layerGroup().addTo(leafletMap);
++} else {
++  document.getElementById("mapNotice").textContent = "The map could not load. Check your connection and refresh.";
++}
++
+ /* ---------- Helpers ---------- */
+ 
+ function showToast(message) {
+@@ -130,25 +154,21 @@ function cardHTML(l) {
+     </article>`;
+ }
+ 
+-function renderMap(items) {
+-  const mappable = items.filter(l => l.pin);
++function renderMap() {
++  if (!leafletMap || !mapMarkers) return;
++  const query = searchInput.value.trim().toLowerCase(), max = Number(budgetRange.value);
++  const mappable = mapListings.filter(l => l.pin && l.totalMoveIn <= max &&
++    (l.area.toLowerCase().includes(query) || l.title.toLowerCase().includes(query)));
+   const notice = document.getElementById("mapNotice");
+-  if (notice) notice.textContent = items.length && !mappable.length ? "Map coordinates are not available for these listings yet." : "";
++  if (notice && !mapLoading) notice.textContent = mapError || (mappable.length ? `${mappable.length} live listing pin${mappable.length === 1 ? "" : "s"}${mappable[0].distanceKm != null ? " · sorted by distance" : ""}.` : (mapLoaded ? "No active listings with map locations match this area." : "Open the map to load active listing pins."));
+   if (!mappable.some(l => l.id === selectedId)) selectedId = mappable.length ? mappable[0].id : null;
+-
+-  mapCanvas.querySelectorAll(".pin").forEach((p) => p.remove());
+-  mapCanvas.insertAdjacentHTML(
+-    "beforeend",
+-    mappable
+-      .map(
+-        (l) => `
+-      <button type="button" class="pin ${l.id === selectedId ? "selected" : ""}"
+-              style="left:${Number(l.pin.x)}%;top:${Number(l.pin.y)}%" data-id="${escapeHtml(l.id)}" aria-label="${escapeHtml(l.title)}">
+-        <span class="pin-price">${naira(l.totalMoveIn)}</span>${mapPinIcon}
+-      </button>`
+-      )
+-      .join("")
+-  );
++  mapMarkers.clearLayers();
++  mappable.forEach(l => {
++    const marker = L.circleMarker([l.pin.lat, l.pin.lng], { radius: l.id === selectedId ? 10 : 7, color: "#fff", weight: 2, fillColor: "#1b7a5a", fillOpacity: 0.95 }).addTo(mapMarkers);
++    const distance = l.distanceKm == null ? "" : ` · ${l.distanceKm.toFixed(1)} km away`;
++    marker.bindTooltip(`${escapeHtml(l.title)} · ${naira(l.totalMoveIn)}${distance}`);
++    marker.on("click", () => { selectedId = l.id; renderMap(); });
++  });
+ 
+   const current = mappable.find((l) => l.id === selectedId);
+   selectedPin.hidden = !current;
+@@ -159,6 +179,23 @@ function renderMap(items) {
+   }
+ }
+ 
++async function loadMapListings(query = {}) {
++  if (!leafletMap || mapLoading) return;
++  mapLoading = true;
++  mapError = "";
++  document.getElementById("mapNotice").textContent = "Loading live listing pins…";
++  searchMapArea.disabled = true;
++  try {
++    const response = await RD_API.listings.map(query);
++    mapListings = RD_API.asList(response, "listings", "pins", "items").map(normalizeListing).filter(l => l.id && l.pin);
++    mapLoaded = true;
++    selectedId = mapListings[0]?.id || null;
++    renderMap();
++  } catch (error) {
++    mapError = `Could not load map pins: ${error.message}`;
++  } finally { mapLoading = false; searchMapArea.disabled = false; renderMap(); }
++}
++
+ function updateCompare() {
+   const count = allListings.filter(l => l.liked).length;
+   compareLabel.textContent = `Compare (${count})`;
+@@ -192,6 +229,10 @@ function setView(view) {
+   tabList.setAttribute("aria-selected", view === "list");
+   tabMap.setAttribute("aria-selected", view === "map");
+   render();
++  if (view === "map") {
++    setTimeout(() => { if (leafletMap) leafletMap.invalidateSize(); }, 50);
++    if (!mapLoaded) loadMapListings();
++  }
+ }
+ 
+ tabList.addEventListener("click", () => setView("list"));
+@@ -218,15 +259,14 @@ listView.addEventListener("click", (event) => {
+   }
+ });
+ 
+-mapCanvas.addEventListener("click", (event) => {
+-  const pin = event.target.closest(".pin");
+-  if (!pin) return;
+-  selectedId = pin.dataset.id;
+-  renderMap(getFiltered());
++searchMapArea.addEventListener("click", () => {
++  if (!leafletMap) return;
++  const center = leafletMap.getCenter();
++  loadMapListings({ lat: center.lat, lng: center.lng, radius_km: Number(mapRadius.value) });
+ });
+ 
+ openBtn.addEventListener("click", () => {
+-  const listing = allListings.find(l => l.id === selectedId);
++  const listing = mapListings.find(l => l.id === selectedId) || allListings.find(l => l.id === selectedId);
+   if (!listing) return;
+   window.location.href = `property.html?id=${encodeURIComponent(listing.id)}`;
+ });

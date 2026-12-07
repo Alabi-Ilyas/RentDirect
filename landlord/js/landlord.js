@@ -157,7 +157,7 @@ function viewStep3() {
 }
 
 /* ---------- Dashboard ---------- */
-const tabOf = s => ({ active: "live", booked: "live", pending_moderation: "draft", rented: "let", suspended: "suspended" }[s] || "draft");
+const tabOf = s => ({ active: "live", booked: "live", pending_moderation: "pending", draft: "draft", rented: "let", suspended: "suspended" }[s] || "draft");
 
 function viewDashboard() {
   const reqs = state.requests.map(r => {
@@ -171,11 +171,12 @@ function viewDashboard() {
   }).join("");
   const reqBody = reqs || `<p class="empty">${esc(state.requestsNote || "No viewing requests right now.")}</p>`;
 
-  const tabs = ["live", "draft", "let", "suspended"];
+  const tabs = ["live", "draft", "pending", "let", "suspended"];
+  const tabLabels = { live: "Live", draft: "Draft", pending: "Waiting for Admin", let: "Let", suspended: "Suspended" };
   const list = state.props.filter(p => tabOf(p.status) === state.tab);
   const emptyText = {
     live: "No live properties yet. A listing goes live once admin approves it.",
-    draft: "Nothing waiting for review.", let: "No rented properties yet.", suspended: "No suspended properties."
+    draft: "No saved drafts.", pending: "No listings waiting for admin review.", let: "No rented properties yet.", suspended: "No suspended properties."
   }[state.tab];
   const props = state.loading ? '<p class="empty">Loading your properties…</p>'
     : list.length ? list.map(p => `
@@ -187,14 +188,16 @@ function viewDashboard() {
     <section class="panel"><h2>Incoming Viewing Request (Redis Slot-Locked)</h2><div class="reqs">${reqBody}</div></section>
     <section class="panel"><div class="ph"><h2>My Properties</h2>
       <div class="seg" role="tablist" aria-label="Property status">${tabs.map(t =>
-        `<button role="tab" data-tab="${t}" aria-selected="${state.tab === t}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div></div>
+        `<button role="tab" data-tab="${t}" aria-selected="${state.tab === t}">${tabLabels[t]}</button>`).join("")}</div></div>
       <div class="props">${props}</div></section>`;
 }
 
 async function loadDashboard() {
   state.loading = true; state.loaded = true; render();
   try {
-    const rows = api.asList(await api.listings.mine(), "listings", "items");
+    const statuses = [state.tab === "live" ? "active" : state.tab === "draft" ? "draft" : state.tab === "pending" ? "pending_moderation" : state.tab === "let" ? "rented" : "suspended"];
+    const groups = await Promise.all(statuses.map(status => api.listings.mine(status)));
+    const rows = groups.flatMap(group => api.asList(group, "listings", "items"));
     state.props = rows.map(row => api.normalize.listing(row)).filter(p => p.id);
   } catch (e) {
     state.props = [];
@@ -312,7 +315,8 @@ async function publish() {
     state.notice = `“${d.title.trim()}” was submitted for admin review.${warn}`; say(state.notice);
     state.draft = { ...d, title: "", type: "", hood: "", address: "", photos: [], imageUrls: null, video: null,
       costs: { rent: "", service: "", caution: "", legal: "0" }, none: { service: false, caution: false } };
-    state.busy = false; state.step = 1; state.tab = "draft"; state.loaded = false; go("#/dashboard");
+    state.busy = false; state.step = 1; state.tab = "pending"; state.loaded = false;
+    if (location.hash === "#/dashboard") loadDashboard(); else go("#/dashboard");
   } catch (e) { state.busy = false; state.errors = { publish: e.message }; render(); }
 }
 
@@ -343,7 +347,7 @@ document.addEventListener("click", ev => {
   else if (ds.rm !== undefined) { URL.revokeObjectURL(d.photos[+ds.rm].url); d.photos.splice(+ds.rm, 1); d.imageUrls = null; render(); }
   else if (ds.acc) answerRequest(ds.acc, true);
   else if (ds.dec) answerRequest(ds.dec, false);
-  else if (ds.tab) { state.tab = ds.tab; render(); }
+  else if (ds.tab) { state.tab = ds.tab; loadDashboard(); }
   else if (ds.let) markLet(ds.let);
 });
 

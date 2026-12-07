@@ -18,11 +18,19 @@ const selectedLabel = document.getElementById("selectedLabel");
 const selectedTitle = document.getElementById("selectedTitle");
 const selectedTotal = document.getElementById("selectedTotal");
 const openBtn = document.getElementById("openBtn");
+const mapRadius = document.getElementById("mapRadius");
+const searchMapArea = document.getElementById("searchMapArea");
 
 let currentView = "list";
 let selectedId = null;
 let toastTimer = null;
 let allListings = [];
+let mapListings = [];
+let mapLoaded = false;
+let mapLoading = false;
+let mapError = "";
+let leafletMap = null;
+let mapMarkers = null;
 let page = 0;
 let hasMore = false;
 let loading = false;
@@ -45,6 +53,10 @@ function normalizeListing(raw) {
   const rent = Number(field(l, "annual_rent_ngn")) || amount("annual_rent", "rent");
   const total = Number(field(l, "total_move_in_cost_ngn", "total_initial_package_ngn", "total_move_in_ngn")) || amount("annual_rent", "rent", "service_charge", "caution_fee", "legal_fee", "agreement_fee");
   const amenities = l.amenities || {};
+  const location = l.location || {};
+  const latValue = field(location, "lat") ?? field(l, "lat");
+  const lngValue = field(location, "lng") ?? field(l, "lng");
+  const lat = Number(latValue), lng = Number(lngValue);
   const tags = [];
   if (amenities.prepaid_meter) tags.push("Prepaid meter");
   if (amenities.water) tags.push("Running water");
@@ -61,8 +73,20 @@ function normalizeListing(raw) {
     image,
     verified: Boolean(l.landlord_verified || l.verified_landlord),
     liked: false,
-    pin: l.map_pin && Number.isFinite(Number(l.map_pin.x)) && Number.isFinite(Number(l.map_pin.y)) ? l.map_pin : null
+    pin: Number.isFinite(lat) && Number.isFinite(lng) && latValue != null && lngValue != null ? { lat, lng } : null,
+    distanceKm: Number.isFinite(Number(l.distance_km)) ? Number(l.distance_km) : null
   };
+}
+
+if (window.L) {
+  leafletMap = L.map(mapCanvas).setView([6.5, 3.3], 11);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "&copy; <a href=\"https://www.openstreetmap.org/copyright\">OpenStreetMap contributors</a>"
+  }).addTo(leafletMap);
+  mapMarkers = L.layerGroup().addTo(leafletMap);
+} else {
+  document.getElementById("mapNotice").textContent = "The map could not load. Check your connection and refresh.";
 }
 
 /* ---------- Helpers ---------- */
@@ -130,25 +154,21 @@ function cardHTML(l) {
     </article>`;
 }
 
-function renderMap(items) {
-  const mappable = items.filter(l => l.pin);
+function renderMap() {
+  if (!leafletMap || !mapMarkers) return;
+  const query = searchInput.value.trim().toLowerCase(), max = Number(budgetRange.value);
+  const mappable = mapListings.filter(l => l.pin && l.totalMoveIn <= max &&
+    (l.area.toLowerCase().includes(query) || l.title.toLowerCase().includes(query)));
   const notice = document.getElementById("mapNotice");
-  if (notice) notice.textContent = items.length && !mappable.length ? "Map coordinates are not available for these listings yet." : "";
+  if (notice && !mapLoading) notice.textContent = mapError || (mappable.length ? `${mappable.length} live listing pin${mappable.length === 1 ? "" : "s"}${mappable[0].distanceKm != null ? " · sorted by distance" : ""}.` : (mapLoaded ? "No active listings with map locations match this area." : "Open the map to load active listing pins."));
   if (!mappable.some(l => l.id === selectedId)) selectedId = mappable.length ? mappable[0].id : null;
-
-  mapCanvas.querySelectorAll(".pin").forEach((p) => p.remove());
-  mapCanvas.insertAdjacentHTML(
-    "beforeend",
-    mappable
-      .map(
-        (l) => `
-      <button type="button" class="pin ${l.id === selectedId ? "selected" : ""}"
-              style="left:${Number(l.pin.x)}%;top:${Number(l.pin.y)}%" data-id="${escapeHtml(l.id)}" aria-label="${escapeHtml(l.title)}">
-        <span class="pin-price">${naira(l.totalMoveIn)}</span>${mapPinIcon}
-      </button>`
-      )
-      .join("")
-  );
+  mapMarkers.clearLayers();
+  mappable.forEach(l => {
+    const marker = L.circleMarker([l.pin.lat, l.pin.lng], { radius: l.id === selectedId ? 10 : 7, color: "#fff", weight: 2, fillColor: "#1b7a5a", fillOpacity: 0.95 }).addTo(mapMarkers);
+    const distance = l.distanceKm == null ? "" : ` · ${l.distanceKm.toFixed(1)} km away`;
+    marker.bindTooltip(`${escapeHtml(l.title)} · ${naira(l.totalMoveIn)}${distance}`);
+    marker.on("click", () => { selectedId = l.id; renderMap(); });
+  });
 
   const current = mappable.find((l) => l.id === selectedId);
   selectedPin.hidden = !current;
@@ -157,6 +177,23 @@ function renderMap(items) {
     selectedTitle.textContent = current.title;
     selectedTotal.textContent = `Total Move-In: ${naira(current.totalMoveIn)}`;
   }
+}
+
+async function loadMapListings(query = {}) {
+  if (!leafletMap || mapLoading) return;
+  mapLoading = true;
+  mapError = "";
+  document.getElementById("mapNotice").textContent = "Loading live listing pins…";
+  searchMapArea.disabled = true;
+  try {
+    const response = await RD_API.listings.map(query);
+    mapListings = RD_API.asList(response, "listings", "pins", "items").map(normalizeListing).filter(l => l.id && l.pin);
+    mapLoaded = true;
+    selectedId = mapListings[0]?.id || null;
+    renderMap();
+  } catch (error) {
+    mapError = `Could not load map pins: ${error.message}`;
+  } finally { mapLoading = false; searchMapArea.disabled = false; renderMap(); }
 }
 
 function updateCompare() {
@@ -192,6 +229,10 @@ function setView(view) {
   tabList.setAttribute("aria-selected", view === "list");
   tabMap.setAttribute("aria-selected", view === "map");
   render();
+  if (view === "map") {
+    setTimeout(() => { if (leafletMap) leafletMap.invalidateSize(); }, 50);
+    if (!mapLoaded) loadMapListings();
+  }
 }
 
 tabList.addEventListener("click", () => setView("list"));
@@ -218,15 +259,14 @@ listView.addEventListener("click", (event) => {
   }
 });
 
-mapCanvas.addEventListener("click", (event) => {
-  const pin = event.target.closest(".pin");
-  if (!pin) return;
-  selectedId = pin.dataset.id;
-  renderMap(getFiltered());
+searchMapArea.addEventListener("click", () => {
+  if (!leafletMap) return;
+  const center = leafletMap.getCenter();
+  loadMapListings({ lat: center.lat, lng: center.lng, radius_km: Number(mapRadius.value) });
 });
 
 openBtn.addEventListener("click", () => {
-  const listing = allListings.find(l => l.id === selectedId);
+  const listing = mapListings.find(l => l.id === selectedId) || allListings.find(l => l.id === selectedId);
   if (!listing) return;
   window.location.href = `property.html?id=${encodeURIComponent(listing.id)}`;
 });

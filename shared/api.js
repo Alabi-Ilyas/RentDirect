@@ -1,7 +1,7 @@
 /* The ONLY file that calls fetch(). Pages import window.RD_API and never build URLs themselves. */
 (function () {
   const C = window.RD_CONFIG;
-  const KEYS = { token: "rd_token", admin: "rd_admin_key" };
+  const KEYS = { token: "rd_token", admin: "rd_admin_key", adminToken: "rd_admin_token" };
   const userStorage = {
     get(k) { try { return localStorage.getItem(k); } catch { return null; } },
     set(k, v) { try { localStorage.setItem(k, v); } catch { /* storage blocked */ } },
@@ -17,14 +17,14 @@
     constructor(message, status, body) { super(message); this.name = "ApiError"; this.status = status; this.body = body; }
   }
 
-  async function request(path, { method = "GET", query, json, form, admin = false, timeoutMs = C.TIMEOUT_MS } = {}) {
+  async function request(path, { method = "GET", query, json, form, admin = false, auth = true, timeoutMs = C.TIMEOUT_MS } = {}) {
     const url = new URL(C.API_BASE + path);
     Object.entries(query || {}).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, v); });
 
     const headers = { Accept: "application/json" };
-    const token = userStorage.get(KEYS.token);
+    const token = admin ? ss.get(KEYS.adminToken) : (auth ? userStorage.get(KEYS.token) : null);
     if (token) headers.Authorization = "Bearer " + token;
-    if (admin) headers["x-admin-key"] = ss.get(KEYS.admin) || "";
+    if (admin && ss.get(KEYS.admin)) headers["x-admin-key"] = ss.get(KEYS.admin);
     let body;
     if (form) body = form;                       // browser sets the multipart boundary itself
     else if (json !== undefined) { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
@@ -80,19 +80,24 @@
     setUser: u => userStorage.set("rd_user", JSON.stringify(u || {})),
     getUser() { try { return JSON.parse(userStorage.get("rd_user") || "null"); } catch { return null; } },
     clearUser: () => userStorage.del("rd_user"),
+    setAdminCredential(value) {
+      if (/^[^.]+\.[^.]+\.[^.]+$/.test(value)) { ss.set(KEYS.adminToken, value); ss.del(KEYS.admin); }
+      else { ss.set(KEYS.admin, value); ss.del(KEYS.adminToken); }
+    },
     setAdminKey: k => ss.set(KEYS.admin, k),
-    clearAdminKey: () => ss.del(KEYS.admin),
-    hasAdminKey: () => !!ss.get(KEYS.admin),
+    clearAdminKey() { ss.del(KEYS.admin); ss.del(KEYS.adminToken); },
+    hasAdminKey: () => !!(ss.get(KEYS.admin) || ss.get(KEYS.adminToken)),
 
     auth: {
       sendOtp: phone => request("/auth/send-otp", { method: "POST", json: { phone } }),
       verifyOtp: ({ phone, code, name, role }) => request("/auth/verify-otp", { method: "POST", json: { phone, code, name, role } })
     },
     listings: {
-      search: q => request("/listings", { query: q }),   // max_total, property_type, neighbourhood_id, sort, page
-      get: id => request(`/listings/${encodeURIComponent(id)}`),
-      compare: ids => request("/listings/compare", { query: { ids: ids.join(",") } }),
-      mine: () => request("/listings/mine"),
+      search: q => request("/listings", { query: q, auth: false }),   // public active listings
+      map: q => request("/listings/map", { query: q, auth: false }),
+      get: id => request(`/listings/${encodeURIComponent(id)}`, { auth: false }),
+      compare: ids => request("/listings/compare", { query: { ids: ids.join(",") }, auth: false }),
+      mine: status => request("/listings/mine", { query: { status } }),
       create: payload => request("/listings", { method: "POST", json: payload }),
       update: (id, payload) => request(`/listings/${encodeURIComponent(id)}`, { method: "PATCH", json: payload }),
       submit: id => request(`/listings/${encodeURIComponent(id)}/submit`, { method: "PATCH" }),

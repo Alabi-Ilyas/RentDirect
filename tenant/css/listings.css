@@ -424,11 +424,16 @@ button {
 /* ---------- Map view ---------- */
 .map-canvas {
   position: relative;
-  height: 220px;
+  height: 430px;
   border-radius: 12px;
   background: #eeeef4;
   overflow: hidden;
 }
+
+.map-controls { display:flex; align-items:center; justify-content:flex-end; gap:10px; margin-top:12px; font-size:12px; }
+.map-controls select, .map-controls button { border:1px solid var(--border); border-radius:7px; background:#fff; padding:8px 12px; font:inherit; }
+.map-controls button { background:var(--green-700); border-color:var(--green-700); color:#fff; font-weight:700; }
+.map-controls button:disabled { opacity:.65; cursor:wait; }
 
 .map-bg {
   position: absolute;
@@ -537,6 +542,8 @@ button {
 }
 
 @media (max-width: 520px) {
+  .map-canvas { height: 340px; }
+  .map-controls { justify-content:center; flex-wrap:wrap; }
   .selected-pin {
     padding: 16px;
   }
