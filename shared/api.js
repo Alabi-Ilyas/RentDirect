@@ -117,6 +117,7 @@
       }
     },
     landlord: {
+      myVerification: () => request("/landlords/verifications/me"),
       submitVerification({ govId, ownershipProof }) {
         const form = new FormData();
         form.append("gov_id", govId);

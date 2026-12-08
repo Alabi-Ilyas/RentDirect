@@ -18,6 +18,8 @@ h1{font-size:19px;font-weight:700;letter-spacing:-.01em;line-height:1.2}
 .lead{font-size:12px;color:var(--muted);margin:9px 0 20px;max-width:418px;line-height:1.35}
 .badge{border-radius:8px;padding:10px 22px;font-weight:700;font-size:12px;white-space:nowrap}
 .badge.pending,.badge.kyc{background:var(--yellow);color:var(--yellow-text)}
+.badge.approved{background:#D2F7E8;color:#0E6B55}
+.badge.rejected{background:#FBE4E4;color:#B03A3A}
 .badge.draft{background:var(--draft);font-size:12px;padding:12px 24px}
 
 /* KYC */

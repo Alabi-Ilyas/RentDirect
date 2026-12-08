@@ -13,7 +13,7 @@ const mine = {
 
 const state = {
   tab: "live", step: 1, notice: "", errors: {}, busy: false,
-  kyc: { id: null, proof: null, submitted: false },
+  kyc: { id: null, proof: null, submitted: false, checking: false, checked: false, status: "", verificationId: "", adminNote: "", submittedAt: null, reviewedAt: null, documents: {}, statusError: "" },
   draft: {
     title: "", type: "", hood: "", address: "", photos: [], video: null, videoUrl: null, imageUrls: null,
     costs: { rent: "", service: "", caution: "", legal: "0" },
@@ -60,27 +60,60 @@ const icons = {
 };
 
 /* ---------- KYC ---------- */
+function applyVerificationStatus(data) {
+  const k = state.kyc;
+  const status = String(data && data.verification_status || "").toLowerCase();
+  k.status = status;
+  k.submitted = (Boolean(data && data.has_submitted) || ["pending", "pending_moderation", "approved", "verified"].includes(status)) && status !== "rejected";
+  k.verificationId = data && data.verification_id || "";
+  k.adminNote = data && data.admin_note || "";
+  k.submittedAt = data && data.submitted_at || null;
+  k.reviewedAt = data && data.reviewed_at || null;
+  k.documents = data && data.documents || {};
+  k.checked = true;
+  k.statusError = "";
+}
+
+async function loadVerificationStatus(force = false) {
+  const k = state.kyc;
+  if (k.checking || (k.checked && !force)) return;
+  k.checking = true;
+  k.statusError = "";
+  render();
+  try { applyVerificationStatus(await api.landlord.myVerification()); }
+  catch (e) { k.checked = true; k.statusError = `Could not load verification status: ${e.message}`; }
+  finally { k.checking = false; render(); }
+}
+
 function viewKyc() {
   const k = state.kyc;
   const card = (key, icon, title, hint) => {
     const f = k[key];
+    const remoteUrl = k.documents && (key === "id" ? k.documents.gov_id_url : k.documents.ownership_proof_url);
+    const docLink = remoteUrl ? `<a href="${esc(api.fileUrl(remoteUrl))}" target="_blank" rel="noopener">View submitted document</a>` : "";
     const label = k.submitted ? "✓ Submitted" : f ? "✓ Selected" : "Choose file";
     return `<div class="drop">
       <div class="drop-h">${icon}<h3>${title}</h3></div>
       <p class="hint">${hint}</p>
       <label class="file"><span>${f ? esc(f.name) : "No file chosen"}</span><b class="${f || k.submitted ? "ok" : "muted"}">${label}</b>
-        <input class="vh" type="file" data-kyc="${key}" accept=".pdf,image/jpeg,image/png" aria-label="Choose ${title}" ${k.submitted ? "disabled" : ""}></label>
+        <input class="vh" type="file" data-kyc="${key}" accept=".pdf,image/jpeg,image/png" aria-label="Choose ${title}" ${k.submitted || k.checking ? "disabled" : ""}></label>${docLink ? `<p class="hint">${docLink}</p>` : ""}
     </div>`;
   };
+  const status = k.checking ? "CHECKING…" : ({ approved: "APPROVED", verified: "APPROVED", rejected: "REJECTED", pending: "PENDING", pending_moderation: "PENDING" }[k.status] || (k.submitted ? "PENDING" : "NOT SUBMITTED"));
+  const statusClass = ["approved", "verified"].includes(k.status) ? "approved" : k.status === "rejected" ? "rejected" : "pending";
+  const note = k.statusError ? `<p class="err" role="alert">${esc(k.statusError)}</p>`
+    : k.adminNote ? `<p class="err">Admin note: ${esc(k.adminNote)}</p>`
+    : k.status === "rejected" ? `<p class="err">Your verification was rejected. Upload both documents again to resubmit.</p>`
+    : k.submittedAt ? `<p class="hint">Submitted ${esc(new Date(k.submittedAt).toLocaleString())}${k.reviewedAt ? ` · Reviewed ${esc(new Date(k.reviewedAt).toLocaleString())}` : ""}</p>` : "";
   return `
-    <div class="head"><h1>Landlord &amp; Caretaker Verification (KYC)</h1><span class="badge pending">STATUS: PENDING</span></div>
+    <div class="head"><h1>Landlord &amp; Caretaker Verification (KYC)</h1><span class="badge ${statusClass}">STATUS: ${status}</span></div>
     <p class="lead">Required before publishing listings. Listings remain in Draft until approved by Admin</p>
     <div class="drops">
       ${card("id", icons.doc, "1. Valid Government ID", "NIN Slip, Nigerian Driver’s License, or International Passport")}
       ${card("proof", icons.bld, "2. Proof of Ownership / Caretaker Auth", "Title deed, tenancy agreement or caretaker authorisation letter")}
     </div>
-    ${err("kyc")}
-    <button class="btn wide" id="kycNext" ${busyAttr()}>${state.busy ? "Uploading…" : "Continue to Create Draft Listing →"}</button>`;
+    ${note}${err("kyc")}
+    <button class="btn wide" id="kycNext" ${busyAttr() || k.checking ? "disabled" : ""}>${k.checking ? "Checking verification status…" : state.busy ? "Uploading…" : k.submitted ? "Continue to Create Draft Listing →" : k.status === "rejected" ? "Resubmit Verification & Continue →" : "Continue to Create Draft Listing →"}</button>`;
 }
 
 /* ---------- Listing wizard ---------- */
@@ -238,6 +271,7 @@ const go = h => { if (location.hash === h) render(); else location.hash = h; };
 window.addEventListener("hashchange", () => {
   state.errors = {}; window.scrollTo(0, 0);
   if (location.hash === "#/dashboard" && !state.loading) loadDashboard(); else render();
+  if (location.hash === "#/kyc") loadVerificationStatus();
 });
 
 /* ---------- Validation ---------- */
@@ -271,7 +305,9 @@ async function submitKyc() {
   state.busy = true; state.errors = {}; render();
   try {
     await api.landlord.submitVerification({ govId: k.id, ownershipProof: k.proof });
-    k.submitted = true; say("Documents submitted for review");
+    k.submitted = true; k.status = "pending"; k.adminNote = ""; k.submittedAt = new Date().toISOString(); k.statusError = ""; k.checked = true;
+    try { applyVerificationStatus(await api.landlord.myVerification()); } catch { /* Keep the successful submission state if status refresh is unavailable. */ }
+    say("Documents submitted for review");
     state.busy = false; state.step = 1; go("#/listing");
   } catch (e) { state.busy = false; state.errors = { kyc: e.message }; render(); }
 }
@@ -400,3 +436,4 @@ setInterval(() => {
 if (!location.hash) location.hash = "#/kyc";
 else if (location.hash === "#/dashboard") loadDashboard();
 else render();
+if (!location.hash || location.hash === "#/kyc") loadVerificationStatus();
