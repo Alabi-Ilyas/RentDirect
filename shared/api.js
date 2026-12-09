@@ -17,7 +17,7 @@
     constructor(message, status, body) { super(message); this.name = "ApiError"; this.status = status; this.body = body; }
   }
 
-  async function request(path, { method = "GET", query, json, form, admin = false, auth = true, timeoutMs = C.TIMEOUT_MS } = {}) {
+  async function request(path, { method = "GET", query, json, form, admin = false, auth = true, rawResponse = false, timeoutMs = C.TIMEOUT_MS } = {}) {
     const url = new URL(C.API_BASE + path);
     Object.entries(query || {}).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, v); });
 
@@ -45,7 +45,7 @@
     if (!res.ok || (payload && payload.status === "error")) {
       throw new ApiError((payload && payload.message) || `Request failed (${res.status})`, res.status, payload);
     }
-    return payload && payload.data !== undefined ? payload.data : payload;
+    return !rawResponse && payload && payload.data !== undefined ? payload.data : payload;
   }
 
   /* ----- helpers for the (still loosely documented) response shapes ----- */
@@ -90,7 +90,26 @@
 
     auth: {
       sendOtp: email => request("/auth/send-otp", { method: "POST", json: { email } }),
-      verifyOtp: ({ email, code, name, role }) => request("/auth/verify-otp", { method: "POST", json: { email, code, name, role } })
+      verifyOtp: async ({ email, code, name, role }) => {
+        const response = await request("/auth/verify-otp", { method: "POST", json: { email, code, name, role }, rawResponse: true });
+        const receivedUser = response && (response.user || (response.data && response.data.user));
+        const user = receivedUser && {
+          id: receivedUser.id,
+          _id: receivedUser._id,
+          landlord_id: receivedUser.landlord_id,
+          email: receivedUser.email,
+          role: receivedUser.role,
+          name: receivedUser.name,
+          full_name: receivedUser.full_name,
+          isVerified: receivedUser.isVerified,
+          createdAt: receivedUser.createdAt,
+          updatedAt: receivedUser.updatedAt
+        };
+        return {
+          token: response && (response.token || (response.data && response.data.token)),
+          user
+        };
+      }
     },
     listings: {
       search: q => request("/listings", { query: q, auth: false }),   // public active listings
